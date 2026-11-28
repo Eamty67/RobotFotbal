@@ -100,6 +100,9 @@ export default function App(){
     throw new Error('Nu am identificat competiții europene de fotbal. Catalog API: '+found.slice(0,900));
    }
    const ids=soccer.map(s=>s.sport_id??s.id).filter(Boolean);
+   setProgress('Verific calendarul TheRundown pentru '+ids.length+' competiții europene…');
+   const datesResponse=await request('/sports/dates?format=epoch&exclude_canceled=true&sport_ids='+ids.join(','));
+   const dateMap=datesResponse?.data&&typeof datesResponse.data==='object'?datesResponse.data:datesResponse;
    const today=new Date();today.setUTCHours(0,0,0,0);
    const limit=new Date(today);limit.setUTCDate(limit.getUTCDate()+7);
    const tasks=[];
@@ -107,23 +110,25 @@ export default function App(){
     if(typeof v==='number'||/^\\d{10,13}$/.test(String(v))){
      const n=Number(v);return new Date(n<1e12?n*1000:n).toISOString().slice(0,10);
     }
-    const s=String(v||'').trim();
-    const m=s.match(/^(\\d{4}-\\d{2}-\\d{2})/);
+    const s=String(v||'').trim(),m=s.match(/^(\\d{4}-\\d{2}-\\d{2})/);
     return m?m[1]:'';
    };
-   for(let index=0;index<soccer.length;index++){
-    const sp=soccer[index],sid=sp.sport_id??sp.id;
-    setProgress('Calendar separat: '+sportLabel(sp)+' · '+(index+1)+'/'+soccer.length);
-    if(index)await new Promise(r=>setTimeout(r,1100));
-    const dateResponse=await request('/sports/'+encodeURIComponent(sid)+'/dates?format=iso8601&exclude_canceled=true');
-    let raw=dateResponse?.dates??dateResponse?.data?.dates??dateResponse?.data??[];
+   for(const sp of soccer){
+    const sid=String(sp.sport_id??sp.id);
+    let raw=dateMap?.[sid]?.dates??dateMap?.[sid]??datesResponse?.dates?.[sid]??[];
     if(!Array.isArray(raw)&&raw&&typeof raw==='object')raw=raw.dates||[];
     const ds=arr(raw).map(toApiDate).filter(d=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d))
      .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
     for(const d of [...new Set(ds)])tasks.push({sp,date:d});
    }
    if(!tasks.length){
-    throw new Error('TheRundown nu a returnat date viitoare pentru competițiile europene identificate ('+ids.join(', ')+') în următoarele 7 zile. Calendarul a fost verificat separat pentru fiecare competiție. Verifică acoperirea sporturilor și cheia API.');
+    setProgress('Calendar fără date utilizabile. Verific direct următoarele 7 zile pentru fiecare competiție europeană…');
+    for(const sp of soccer){
+     for(let offset=0;offset<=7;offset++){
+      const d=new Date(today);d.setUTCDate(d.getUTCDate()+offset);
+      tasks.push({sp,date:d.toISOString().slice(0,10)});
+     }
+    }
    }
    const all=[];let calls=0;
    for(const task of tasks){
