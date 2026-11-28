@@ -71,19 +71,25 @@ function collectPicks(events){
  return out;
 }
 function buildTickets(picks){
- const ranked=[...picks].filter(p=>p.odd>=MIN_ODD&&p.prob>0&&p.prob<1).sort((a,b)=>b.prob-a.prob);
- const tickets=[];
+ const ranked=[...picks].filter(p=>p.odd>=MIN_ODD&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null).sort((a,b)=>b.prob-a.prob);
+ const tickets=[],appearances=new Map();
  for(let t=0;t<6;t++){
-  const chosen=[];let total=1;
+  const chosen=[],usedInTicket=new Set();let total=1;
   for(const p of ranked){
    if(chosen.length>=MAX_LEGS||total>=TARGET)break;
-   if(chosen.some(x=>x.eventId===p.eventId))continue;
-   chosen.push(p);total*=p.odd;
+   const id=String(p.eventId);
+   if(usedInTicket.has(id)||(appearances.get(id)||0)>=2)continue;
+   chosen.push(p);usedInTicket.add(id);total*=p.odd;
   }
-  if(chosen.length&&total>=TARGET)tickets.push({id:t+1,legs:chosen,total});
+  if(chosen.length&&total>=TARGET){
+   for(const id of usedInTicket)appearances.set(id,(appearances.get(id)||0)+1);
+   const chance=chosen.reduce((v,p)=>v*p.prob,1);
+   tickets.push({id:t+1,legs:chosen,total,chance});
+  }
  }
  return tickets;
 }
+function ticketProbability(t){return Number.isFinite(t.chance)?t.chance:arr(t.legs).reduce((v,p)=>v*(Number(p.prob)||0),1);}
 export default function App(){
  const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('analiza'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]);
  useEffect(()=>{let mounted=true;(async()=>{try{const k=await AsyncStorage.getItem('api_key'),h=await AsyncStorage.getItem('history'),st=JSON.parse(await AsyncStorage.getItem(STORE_TICKETS)||'[]'),sm=JSON.parse(await AsyncStorage.getItem(STORE_MATCHES)||'[]'),kept=cleanExpiredTickets(st),keptMatches=pruneMatches(sm,kept);if(!mounted)return;if(k){setKey(k);setSaved(true);}if(h)setHistory(JSON.parse(h));setSavedTickets(kept);setSavedMatches(keptMatches);if(kept.length!==st.length)await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));if(keptMatches.length!==sm.length)await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));}catch(e){if(mounted)setStatus('Eroare la datele salvate: '+e.message);}})();const timer=setInterval(()=>setSavedTickets(prev=>{const next=cleanExpiredTickets(prev);if(next.length!==prev.length){AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(next));setSavedMatches(old=>{const keep=pruneMatches(old,next);AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keep));return keep;});}return next;}),60000);return()=>{mounted=false;clearInterval(timer);};},[]);
@@ -190,7 +196,7 @@ export default function App(){
  <View style={styles.metrics}><View style={styles.metric}><Text style={styles.metricNum}>{catalogCount}</Text><Text style={styles.metricLabel}>PIEȚE API</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{eligibleCount}</Text><Text style={styles.metricLabel}>ELIGIBILE</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{totalEvents}</Text><Text style={styles.metricLabel}>MECIURI</Text></View></View>
  <Text style={styles.status}>{status}</Text>{busy?<><ActivityIndicator size="large" color="#46d18a" style={{margin:20}}/><Text style={styles.status}>{progress||"Se caută…"}</Text></>:<><Pressable style={styles.primary} onPress={loadCatalog}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL API</Text></Pressable><Pressable style={styles.secondary} onPress={analyze}><Text style={styles.secondaryText}>2. ANALIZEAZĂ MECIURILE ȘI GENEREAZĂ</Text></Pressable></>}
  <Text style={styles.note}>Aplicația filtrează exclusiv competiții europene de fotbal. Catalogul de piețe al API este comun; se folosesc numai piețele eligibile pentru evenimentele europene returnate de API. Ținta este minimum 40 de piețe reale, dacă planul și competiția le oferă. Nu sunt fabricate cote sau probabilități.</Text>
- {lastUpdate?<Text style={styles.muted}>Ultima analiză: {lastUpdate}</Text>:null}</>}
+ {tickets.length>0&&<><Text style={styles.section}>BILETE GENERATE · ȘANSE ESTIMATE</Text>{tickets.map(t=><View key={'generated-'+t.id} style={styles.ticket}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>BILET {t.id}</Text><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View><Text style={styles.ticketChance}>ȘANSĂ ESTIMATĂ BILET: {(ticketProbability(t)*100).toFixed(2)}%</Text>{t.legs.map((p,j)=><View key={j} style={styles.pick}><Text style={styles.pickMatch}>{p.match}</Text><Text style={styles.pickChoice}>{p.selection} · cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>Șansă estimată: {(p.prob*100).toFixed(1)}% · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'}</Text></View>)}</View>)}</>}{lastUpdate?<Text style={styles.muted}>Ultima analiză: {lastUpdate}</Text>:null}</>}
  {tab==='bilete'&&<><Text style={styles.section}>BILETE SALVATE</Text><Pressable style={styles.primary} onPress={verifySaved} disabled={busy}><Text style={styles.primaryText}>VERIFICĂ BILETELE SALVATE</Text></Pressable><Text style={styles.note}>Biletele și meciurile sunt păstrate pe telefon și se șterg automat la 12 ore după ultimul meci al fiecărui bilet.</Text>{savedTickets.length?savedTickets.map((t,i)=>{const st=ticketState(t);return <View key={String(t.id)+'-'+(t.createdAt||i)} style={styles.ticket}><View style={styles.ticketHead}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(st)}]}/><Text style={styles.ticketTitle}>BILET {t.id} · {dotLabel(st)}</Text></View><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View>{t.legs.map((p,j)=><View key={j} style={styles.pick}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(p.state||'pending')}]}/><Text style={styles.pickMatch}>{p.match}</Text></View><Text style={styles.pickChoice}>{p.selection} · cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>{(p.prob*100).toFixed(1)}% · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'}</Text></View>)}</View>;}):<Text style={styles.status}>Nu ai bilete salvate. Generează biletele în ANALIZĂ pentru salvare automată.</Text>}</>}
  {tab==='istoric'&&<><Text style={styles.section}>ISTORIC LOCAL</Text><Pressable style={styles.secondary} onPress={verifySaved}><Text style={styles.secondaryText}>VERIFICĂ BILETELE SALVATE</Text></Pressable>{history.length?history.map((h,i)=><View key={i} style={styles.ticket}><Text style={styles.ticketTitle}>{new Date(h.savedAt).toLocaleString()}</Text><Text style={styles.pickChoice}>{h.tickets.length} bilete arhivate</Text></View>):<Text style={styles.status}>Istoricul se completează automat la salvarea biletelor.</Text>}</>}
  {tab==='setari'&&<><Text style={styles.section}>CHEIE API THERUNDOWN</Text><Text style={styles.note}>Cheia este păstrată numai în memoria locală a aplicației. Nu o publica în repository sau în mesaje.</Text><TextInput value={key} onChangeText={setKey} placeholder="Introdu cheia API" placeholderTextColor="#8491a4" secureTextEntry autoCapitalize="none" style={styles.input}/><Pressable style={styles.primary} onPress={saveKey}><Text style={styles.primaryText}>SALVEAZĂ CHEIA</Text></Pressable><Text style={styles.status}>{saved?'Cheie salvată local.':'Cheia nu este încă salvată.'}</Text><Text style={styles.note}>Sursă: TheRundown API v2. Cererile de evenimente sunt limitate la 12 ID-uri de piață per solicitare și sunt separate de minimum 1,1 secunde. La HTTP 429 aplicația se oprește și nu reîncearcă automat.</Text></>}
@@ -229,6 +235,7 @@ const styles=StyleSheet.create({
  ticketHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:10},
  ticketTitle:{color:'#fff',fontWeight:'900',fontSize:13},
  total:{color:'#57efb5',fontWeight:'900'},
+ ticketChance:{color:'#ffd66b',fontWeight:'900',fontSize:12,marginBottom:8},
  pick:{borderTopWidth:1,borderTopColor:'#2e4664',paddingVertical:10},
  pickMatch:{color:'#e8f1ff',fontWeight:'800',fontSize:12,flexShrink:1},
  pickChoice:{color:'#67e8bb',fontWeight:'800',fontSize:12,marginTop:4},
