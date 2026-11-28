@@ -7,7 +7,10 @@ const BOOKS='3,19,23';
 const TARGET=40;
 const MIN_ODD=1.10;
 const MAX_LEGS=30;
-const EUROPE_WORDS=['epl','premier league','champions league','uefa','europa league','conference league','la liga','serie a','serie b','bundesliga','ligue 1','ligue 2','eredivisie','primeira liga','portugal','scottish','super lig','turkey','belgium','austria','switzerland','greece','croatia','serbia','romania','poland','czech','denmark','sweden','norway','finland','ireland','ukraine','russia','international','world cup','euro'];
+const EUROPE_WORDS=['epl','premier league','fra1','ger1','esp1','ita1','uefachamp','uefa','europa league','conference league','la liga','serie a','serie b','bundesliga','ligue 1','ligue 2','eredivisie','primeira liga','portugal','scottish','super lig','turkey','belgium','austria','switzerland','greece','croatia','serbia','romania','poland','czech','denmark','sweden','norway','finland','ireland','ukraine','russia','international','world cup','euro','copa del rey','coupe de france'];
+const EUROPE_SPORT_IDS=new Set([11,12,13,14,15,16,17,18,33,44,45]);
+function sportLabel(s){return norm(s.sport_name||s.name||s.label||s.description||s.league_name||s.competition_name||'');}
+function isEuropeFootballSport(s){const id=Number(s.sport_id??s.id);const n=sportLabel(s);if([10,19,34].includes(id))return false;if(EUROPE_SPORT_IDS.has(id))return true;return EUROPE_WORDS.some(w=>n.includes(w))&&!['mls','liga mx','jpn1','a league','k league','saudi','brasileirao','libertadores','sudamericana'].some(w=>n.includes(w));}
 const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','both teams','btts','team total','first half','second half','half time','halftime','period'];
 const norm=x=>String(x||'').toLowerCase();
@@ -78,7 +81,7 @@ export default function App(){
  const analyze=async()=>{if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');if(!markets.length)return Alert.alert('Catalog necesar','Apasă mai întâi „Încarcă catalogul”.');setBusy(true);setEvents([]);setTickets([]);try{
   const ms=markets.filter(eligible);setCatalogCount(markets.length);setEligibleCount(ms.length);
   if(ms.length<40){setStatus('API oferă '+ms.length+' piețe eligibile din '+markets.length+'. Nu inventăm piețe pentru a ajunge la 40.');}
-  const soccer=sports.filter(s=>{const n=norm(s.name||s.label||s.description);return EUROPE_WORDS.some(w=>n.includes(w))&&!['mls','liga mx','j league','a league','k league','saudi','brasileirao','libertadores','sudamericana'].some(w=>n.includes(w));});
+  const soccer=sports.filter(isEuropeFootballSport);
   if(!soccer.length)throw new Error('Catalogul nu a returnat competiții europene de fotbal recunoscute. Verifică /sports și planul API.');
   const dates=Array.from({length:3},(_,i)=>{const d=new Date();d.setUTCDate(d.getUTCDate()+i);return fmtDate(d);});
   const batches=[];for(let i=0;i<ms.length;i+=12)batches.push(ms.slice(i,i+12).map(m=>m.market_id??m.id).filter(Boolean));
