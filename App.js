@@ -14,7 +14,9 @@ function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.
 const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','both teams','btts','team total','first half','second half','half time','halftime','period'];
 const norm=x=>String(x||'').toLowerCase();
-const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2';
+const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1';
+const API_MIN_INTERVAL=1300;
+let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
 function pruneMatches(matches,tickets){const ids=new Set(arr(tickets).flatMap(t=>arr(t.legs).map(p=>String(p.eventId))));return arr(matches).filter(e=>ids.has(String(e.event_id)));}
@@ -85,7 +87,30 @@ function buildTickets(picks){
 export default function App(){
  const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('analiza'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]);
  useEffect(()=>{let mounted=true;(async()=>{try{const k=await AsyncStorage.getItem('api_key'),h=await AsyncStorage.getItem('history'),st=JSON.parse(await AsyncStorage.getItem(STORE_TICKETS)||'[]'),sm=JSON.parse(await AsyncStorage.getItem(STORE_MATCHES)||'[]'),kept=cleanExpiredTickets(st),keptMatches=pruneMatches(sm,kept);if(!mounted)return;if(k){setKey(k);setSaved(true);}if(h)setHistory(JSON.parse(h));setSavedTickets(kept);setSavedMatches(keptMatches);if(kept.length!==st.length)await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));if(keptMatches.length!==sm.length)await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));}catch(e){if(mounted)setStatus('Eroare la datele salvate: '+e.message);}})();const timer=setInterval(()=>setSavedTickets(prev=>{const next=cleanExpiredTickets(prev);if(next.length!==prev.length){AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(next));setSavedMatches(old=>{const keep=pruneMatches(old,next);AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keep));return keep;});}return next;}),60000);return()=>{mounted=false;clearInterval(timer);};},[]);
- const request=async(path)=>{const response=await fetch(BASE+path,{headers:{'X-TheRundown-Key':key.trim(),'Accept':'application/json'}});if(response.status===429)throw new Error('Limită API 429. Aplicația oprește solicitările. Încearcă după expirarea perioadei de limitare.');const body=await response.text();if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));try{return JSON.parse(body);}catch(e){throw new Error('Răspuns API invalid.');}};
+ const request=async(path)=>{
+  const savedUntil=Number(await AsyncStorage.getItem(STORE_API_COOLDOWN)||0);
+  if(savedUntil>Date.now()){
+   const seconds=Math.ceil((savedUntil-Date.now())/1000);
+   throw new Error('Limită API 429 activă. Mai așteaptă aproximativ '+Math.ceil(seconds/60)+' minute. Aplicația nu trimite solicitări în perioada de blocare.');
+  }
+  if(savedUntil)await AsyncStorage.removeItem(STORE_API_COOLDOWN);
+  const wait=Math.max(0,API_MIN_INTERVAL-(Date.now()-lastApiRequestAt));
+  if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+  lastApiRequestAt=Date.now();
+  const response=await fetch(BASE+path,{headers:{'X-TheRundown-Key':key.trim(),'Accept':'application/json'}});
+  const body=await response.text();
+  if(response.status===429){
+   const header=response.headers?.get?.('Retry-After');
+   const parsed=Number(header);
+   const retryMs=Number.isFinite(parsed)&&parsed>0?parsed*1000:3600000;
+   const until=Date.now()+retryMs;
+   await AsyncStorage.setItem(STORE_API_COOLDOWN,String(until));
+   let detail=body.slice(0,260).replace(/\\s+/g,' ').trim();
+   throw new Error('Limită API 429. TheRundown a refuzat temporar solicitarea. Pauză: aproximativ '+Math.ceil(retryMs/60000)+' minute. '+(detail?'Detalii API: '+detail:'Aplicația a salvat perioada de pauză și nu va mai trimite cereri până expiră.'));
+  }
+  if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));
+  try{return JSON.parse(body);}catch(e){throw new Error('Răspuns API invalid.');}
+ };
  const saveKey=async()=>{if(!key.trim()){Alert.alert('Cheie lipsă','Introdu cheia API.');return;}await AsyncStorage.setItem('api_key',key.trim());setSaved(true);setStatus('Cheia a fost salvată local pe telefon.');};
  const loadCatalog=async()=>{if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia TheRundown.');setBusy(true);try{const s=await request('/sports');await new Promise(r=>setTimeout(r,1100));const m=await request('/markets');const ss=arr(s.sports||s.data||s);const mm=arr(m.markets||m.data||m);setSports(ss);setMarkets(mm);const elig=mm.filter(eligible);setCatalogCount(mm.length);setEligibleCount(elig.length);setStatus('Catalog încărcat: '+ss.length+' competiții în catalog, '+mm.length+' piețe totale; se vor folosi numai piețele eligibile la meciuri din Europa.');}catch(e){setStatus(e.message);}finally{setBusy(false);}};
  const analyze=async()=>{
