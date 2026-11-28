@@ -1,0 +1,282 @@
+import React, {useEffect, useMemo, useState} from 'react';
+import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const BASE='https://therundown.io/api/v2';
+const BOOKS='3,19,23';
+const TARGET=40;
+const MIN_ODD=1.10;
+const MAX_LEGS=30;
+const EUROPE_WORDS=['england','english','epl','premier league','championship','league one','league two','fa cup','efl cup','spain','spanish','la liga','segunda','copa del rey','germany','german','bundesliga','dfb pokal','italy','italian','serie a','serie b','coppa italia','france','french','ligue 1','ligue 2','coupe de france','netherlands','dutch','eredivisie','eerste divisie','knvb','portugal','primeira liga','liga portugal','taca de portugal','scotland','scottish','premiership','turkey','turkish','super lig','belgium','belgian','jupiler','austria','austrian','switzerland','swiss','greece','greek','croatia','serbia','romania','poland','czech','czechia','slovakia','hungary','denmark','sweden','norway','finland','ireland','ukraine','russia','bulgaria','slovenia','bosnia','montenegro','albania','north macedonia','iceland','wales','northern ireland','cyprus','moldova','georgia','armenia','azerbaijan','uefa','champions league','europa league','conference league','nations league','euro qualification','european championship'];
+const NON_EUROPE_WORDS=['mls','major league soccer','liga mx','jpn1','j league','a league','australia','k league','south korea','saudi','brasileirao','brazil','libertadores','sudamericana','concacaf','africa cup','caf','world cup','fifa club world cup'];
+function sportLabel(s){return norm(s.sport_name||s.name||s.label||s.description||s.league_name||s.competition_name||s.sport||'');}
+function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;return EUROPE_WORDS.some(w=>n.includes(w));}
+const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
+const GOOD=['moneyline','winner','1x2','double chance','total','goals','both teams','btts','team total','first half','second half','half time','halftime','period'];
+const norm=x=>String(x||'').toLowerCase();
+const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1';
+const API_MIN_INTERVAL=1300;
+let lastApiRequestAt=0;
+function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
+function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
+function pruneMatches(matches,tickets){const now=Date.now();return [...new Map(arr(matches).filter(e=>{const when=new Date(eventTime(e)||0).getTime();return Number.isFinite(when)&&when>0&&now<=when+43200000;}).map(e=>[String(e.event_id),e])).values()];}
+function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
+function eventMarketRows(ev){
+ const result=[];
+ for(const m of arr(ev?.markets)){
+  const market=marketName(m),groups=new Map();
+  for(const p of arr(m.participants)){
+   const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
+   const lines=arr(p.lines).length?arr(p.lines):[p];
+   for(const ln of lines){
+    const line=ln.value??ln.line??p.line??p.value??m.line??'';
+    const prices=ln.prices??p.prices;
+    let priceRows=[];
+    if(Array.isArray(prices))priceRows=prices;
+    else if(prices&&typeof prices==='object')priceRows=Object.entries(prices).map(([affiliate_id,v])=>({...v,affiliate_id}));
+    else priceRows=[ln.price!==undefined?ln:p];
+    for(const pr of priceRows){
+     const odd=dec(pr.price??pr.odds??pr.decimal_odds);
+     if(!odd)continue;
+     const book=String(pr.affiliate_id??pr.affiliate??pr.bookmaker_id??'necunoscut');
+     const key=String(line)+'|'+book;
+     if(!groups.has(key))groups.set(key,{line,book,rows:[]});
+     groups.get(key).rows.push({outcome,odd});
+    }
+   }
+  }
+  for(const g of groups.values()){
+   const inv=g.rows.reduce((sum,x)=>sum+1/x.odd,0);
+   for(const row of g.rows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:g.rows.length>1?(1/row.odd)/inv:null});
+  }
+ }
+ return result;
+}
+function scoreInfo(e){const s=e?.score||{};const h=Number(s.score_home??s.home_score??e.score_home),a=Number(s.score_away??s.away_score??e.score_away);const st=norm(s.event_status||s.status||e.event_status||e.status||s.event_status_detail||'');return {h,a,st,final:/(final|complete|completed|ended|finished)/.test(st),void:/cancel|postpon|void/.test(st)};}
+function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams|btts/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals/.test(m)){const x=v.match(/(over|under)\\s*(\\d+(?:[.,]\\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
+function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.includes('lost'))return 'lost';if(s.length&&s.every(x=>x==='won'||x==='void'))return s.includes('won')?'won':'void';return 'pending';}
+
+const arr=x=>Array.isArray(x)?x:[];
+const fmtDate=d=>d.toISOString().slice(0,10);
+function marketName(m){return m.name||m.market_name||m.description||m.label||('Market '+(m.market_id??m.id??'?'));}
+function eligible(m){const n=norm(marketName(m));return !BAD.some(w=>n.includes(w))&&GOOD.some(w=>n.includes(w));}
+function dec(price){if(price===null||price===undefined)return null;const p=Number(price);if(!Number.isFinite(p)||p===0||p===0.0001)return null;if(Math.abs(p)>=100)return p>0?1+p/100:1+100/Math.abs(p);if(p>1)return p;return p>0?1+100/p:null;}
+function collectPicks(events){
+ const out=[];
+ for(const ev of arr(events)){
+  const teams=arr(ev.teams);
+  const home=teams.find(t=>t.is_home===true)?.name||teams.find(t=>t.is_away===false)?.name||ev.home_team||ev.home||'Gazde';
+  const away=teams.find(t=>t.is_away===true)?.name||teams.find(t=>t.is_home===false)?.name||ev.away_team||ev.away||'Oaspeți';
+  for(const m of arr(ev.markets)){
+   const mid=m.market_id??m.id,mname=marketName(m);
+   if(!eligible({name:mname}))continue;
+   const groups=new Map();
+   for(const p of arr(m.participants)){
+    const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
+    const lines=arr(p.lines).length?arr(p.lines):[p];
+    for(const ln of lines){
+     const line=ln.value??ln.line??p.line??p.value??m.line??'',key=String(line);
+     if(!groups.has(key))groups.set(key,[]);
+     const prices=ln.prices??p.prices;
+     let priceRows=[];
+     if(Array.isArray(prices))priceRows=prices;
+     else if(prices&&typeof prices==='object')priceRows=Object.entries(prices).map(([affiliate_id,v])=>({...v,affiliate_id}));
+     else priceRows=[ln.price!==undefined?ln:p];
+     for(const pr of priceRows){
+      const odd=dec(pr.price??pr.odds??pr.decimal_odds);
+      if(!odd||odd<MIN_ODD)continue;
+      groups.get(key).push({outcome,line,odd,book:pr.affiliate_id??pr.affiliate??pr.bookmaker_id});
+     }
+    }
+   }
+   for(const [,rows] of groups){
+    const byBook=new Map();
+    for(const row of rows){const k=String(row.book??'unknown');if(!byBook.has(k))byBook.set(k,[]);byBook.get(k).push(row);}
+    for(const [,same] of byBook){
+     if(same.length<2)continue;
+     const inv=same.reduce((s,x)=>s+1/x.odd,0);
+     for(const row of same)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:ev.event_date||ev.start_time||ev.event_start||ev.date||'',marketId:mid,market:mname,book:row.book});
+    }
+   }
+  }
+ }
+ return out;
+}
+function buildTickets(picks){
+ const tier=p=>p.odd<=1.30?0:p.odd<=1.45?1:2;
+ const ranked=[...picks]
+  .filter(p=>p.odd>=MIN_ODD&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null)
+  .sort((a,b)=>tier(a)-tier(b)||b.prob-a.prob||a.odd-b.odd);
+ const tickets=[],appearances=new Map();
+ for(let t=0;t<6;t++){
+  const chosen=[],usedInTicket=new Set();let total=1;
+  for(const p of ranked){
+   if(chosen.length>=MAX_LEGS||total>=TARGET)break;
+   const id=String(p.eventId);
+   if(usedInTicket.has(id)||(appearances.get(id)||0)>=2)continue;
+   chosen.push(p);usedInTicket.add(id);total*=p.odd;
+  }
+  if(chosen.length&&total>=TARGET){
+   for(const id of usedInTicket)appearances.set(id,(appearances.get(id)||0)+1);
+   const chance=chosen.reduce((v,p)=>v*p.prob,1);
+   tickets.push({id:t+1,legs:chosen,total,chance});
+  }
+ }
+ return tickets;
+}
+function ticketProbability(t){return Number.isFinite(t.chance)?t.chance:arr(t.legs).reduce((v,p)=>v*(Number(p.prob)||0),1);}
+export default function App(){
+ const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('analiza'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null);
+ useEffect(()=>{let mounted=true;(async()=>{try{const k=await AsyncStorage.getItem('api_key'),h=await AsyncStorage.getItem('history'),st=JSON.parse(await AsyncStorage.getItem(STORE_TICKETS)||'[]'),sm=JSON.parse(await AsyncStorage.getItem(STORE_MATCHES)||'[]'),kept=cleanExpiredTickets(st),keptMatches=pruneMatches(sm,kept);if(!mounted)return;if(k){setKey(k);setSaved(true);}if(h)setHistory(JSON.parse(h));setSavedTickets(kept);setSavedMatches(keptMatches);if(kept.length!==st.length)await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));if(keptMatches.length!==sm.length)await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));}catch(e){if(mounted)setStatus('Eroare la datele salvate: '+e.message);}})();const timer=setInterval(()=>setSavedTickets(prev=>{const next=cleanExpiredTickets(prev);if(next.length!==prev.length){AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(next));setSavedMatches(old=>{const keep=pruneMatches(old,next);AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keep));return keep;});}return next;}),60000);return()=>{mounted=false;clearInterval(timer);};},[]);
+ const request=async(path)=>{
+  const savedUntil=Number(await AsyncStorage.getItem(STORE_API_COOLDOWN)||0);
+  if(savedUntil>Date.now()){
+   const seconds=Math.ceil((savedUntil-Date.now())/1000);
+   throw new Error('Limită API 429 activă. Mai așteaptă aproximativ '+Math.ceil(seconds/60)+' minute. Aplicația nu trimite solicitări în perioada de blocare.');
+  }
+  if(savedUntil)await AsyncStorage.removeItem(STORE_API_COOLDOWN);
+  const wait=Math.max(0,API_MIN_INTERVAL-(Date.now()-lastApiRequestAt));
+  if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+  lastApiRequestAt=Date.now();
+  const response=await fetch(BASE+path,{headers:{'X-TheRundown-Key':key.trim(),'Accept':'application/json'}});
+  const body=await response.text();
+  if(response.status===429){
+   const header=response.headers?.get?.('Retry-After');
+   const parsed=Number(header);
+   const retryMs=Number.isFinite(parsed)&&parsed>0?parsed*1000:3600000;
+   const until=Date.now()+retryMs;
+   await AsyncStorage.setItem(STORE_API_COOLDOWN,String(until));
+   let detail=body.slice(0,260).replace(/\\s+/g,' ').trim();
+   throw new Error('Limită API 429. TheRundown a refuzat temporar solicitarea. Pauză: aproximativ '+Math.ceil(retryMs/60000)+' minute. '+(detail?'Detalii API: '+detail:'Aplicația a salvat perioada de pauză și nu va mai trimite cereri până expiră.'));
+  }
+  if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));
+  try{return JSON.parse(body);}catch(e){throw new Error('Răspuns API invalid.');}
+ };
+ const saveKey=async()=>{if(!key.trim()){Alert.alert('Cheie lipsă','Introdu cheia API.');return;}await AsyncStorage.setItem('api_key',key.trim());setSaved(true);setStatus('Cheia a fost salvată local pe telefon.');};
+ const loadCatalog=async()=>{if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia TheRundown.');setBusy(true);try{const s=await request('/sports');await new Promise(r=>setTimeout(r,1100));const m=await request('/markets');const ss=arr(s.sports||s.data||s);const mm=arr(m.markets||m.data||m);setSports(ss);setMarkets(mm);const elig=mm.filter(eligible);setCatalogCount(mm.length);setEligibleCount(elig.length);setStatus('Catalog încărcat: '+ss.length+' competiții în catalog, '+mm.length+' piețe totale; se vor folosi numai piețele eligibile la meciuri din Europa.');}catch(e){setStatus(e.message);}finally{setBusy(false);}};
+ const analyze=async()=>{
+  if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');
+  if(!markets.length)return Alert.alert('Catalog necesar','Apasă mai întâi „Încarcă catalogul”.');
+  setBusy(true);setEvents([]);setTickets([]);setProgress('Pregătesc lista competițiilor europene…');
+  try{
+   const ms=markets.filter(eligible);setCatalogCount(markets.length);setEligibleCount(ms.length);
+   const soccer=sports.filter(isEuropeFootballSport);
+   if(!soccer.length){
+    const found=sports.map(s=>(s.sport_id??s.id??'?')+': '+sportLabel(s)).join(' | ');
+    throw new Error('Nu am identificat competiții europene de fotbal. Catalog API: '+found.slice(0,900));
+   }
+   const ids=soccer.map(s=>s.sport_id??s.id).filter(Boolean);
+   setProgress('Verific calendarul TheRundown pentru '+ids.length+' competiții europene…');
+   const datesResponse=await request('/sports/dates?format=epoch&exclude_canceled=true&sport_ids='+ids.join(','));
+   const dateMap=datesResponse?.data&&typeof datesResponse.data==='object'?datesResponse.data:datesResponse;
+   const today=new Date();today.setUTCHours(0,0,0,0);
+   const limit=new Date(today);limit.setUTCDate(limit.getUTCDate()+7);
+   const tasks=[];
+   const toApiDate=(v)=>{
+    if(typeof v==='number'||/^\\d{10,13}$/.test(String(v))){
+     const n=Number(v);return new Date(n<1e12?n*1000:n).toISOString().slice(0,10);
+    }
+    const s=String(v||'').trim(),m=s.match(/^(\\d{4}-\\d{2}-\\d{2})/);
+    return m?m[1]:'';
+   };
+   for(const sp of soccer){
+    const sid=String(sp.sport_id??sp.id);
+    let raw=dateMap?.[sid]?.dates??dateMap?.[sid]??datesResponse?.dates?.[sid]??[];
+    if(!Array.isArray(raw)&&raw&&typeof raw==='object')raw=raw.dates||[];
+    const ds=arr(raw).map(toApiDate).filter(d=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d))
+     .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
+    for(const d of [...new Set(ds)])tasks.push({sp,date:d});
+   }
+   if(!tasks.length){
+    setProgress('Calendar fără date utilizabile. Verific direct următoarele 7 zile pentru fiecare competiție europeană…');
+    for(const sp of soccer){
+     for(let offset=0;offset<=7;offset++){
+      const d=new Date(today);d.setUTCDate(d.getUTCDate()+offset);
+      tasks.push({sp,date:d.toISOString().slice(0,10)});
+     }
+    }
+   }
+   const all=[];let calls=0;
+   for(const task of tasks){
+    const sid=task.sp.sport_id??task.sp.id;
+    setProgress('Caut meciuri: '+sportLabel(task.sp)+' · '+task.date+' · '+(calls+1)+'/'+tasks.length+' solicitări');
+    if(calls)await new Promise(r=>setTimeout(r,1100));
+    const data=await request('/sports/'+sid+'/events/'+task.date+'?affiliate_ids='+BOOKS+'&main_line=true&hide_closed=true');
+    all.push(...arr(data.events||data.data));
+    calls++;
+    const current=new Map();for(const e of all)current.set(e.event_id||JSON.stringify(e),e);
+    setEvents([...current.values()]);
+   }
+   const unique=new Map();for(const e of all)unique.set(e.event_id||JSON.stringify(e),e);
+   const ev=[...unique.values()];
+   const picks=collectPicks(ev),built=buildTickets(picks);
+   const cached=ev.map(e=>({...e,event_date:eventTime(e)}));
+   const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id),e])).values()];
+   const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(x=>({...x,state:'pending'}))}));
+   const stored=cleanExpiredTickets([...added,...savedTickets]),keptMatches=pruneMatches(merged,stored);setSavedTickets(stored);setSavedMatches(keptMatches);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));
+   setTickets(built);setLastUpdate(new Date().toLocaleString());setProgress('');
+   const message='Competiții europene verificate: '+soccer.length+' · Solicitări: '+calls+' · Meciuri: '+ev.length+' · Selecții evaluate: '+picks.length+' · Piețe eligibile în catalog: '+ms.length+'. Bilete complete: '+built.length+'.';
+   setStatus(message+(built.length?'':' Nu există suficiente cote reale pentru a atinge cota totală 40.'));
+  }catch(e){setProgress('');setStatus(e.message);}
+  finally{setBusy(false);}
+ };
+ const verifySaved=async()=>{if(!savedTickets.length)return Alert.alert('Nu există bilete','Nu ai bilete salvate.');setBusy(true);setProgress('Verific rezultatele meciurilor salvate…');try{const ids=[...new Set(savedTickets.flatMap(t=>t.legs.map(p=>p.eventId)).filter(Boolean))],map=new Map(savedMatches.map(e=>[String(e.event_id),e]));let count=0;for(const id of ids){const old=map.get(String(id));if(!old)continue;const kick=new Date(eventTime(old)||0).getTime();if(kick>Date.now())continue;try{const r=await request('/events/'+encodeURIComponent(id)+'?affiliate_ids=0');map.set(String(id),{...old,...(r.event||r.data||r)});count++;}catch(e){if(String(e.message).includes('429'))throw e;}if(count<ids.length)await new Promise(r=>setTimeout(r,1100));setProgress('Meciuri verificate: '+count+'/'+ids.length);}const next=savedTickets.map(t=>({...t,legs:t.legs.map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}));const kept=cleanExpiredTickets(next),matches=pruneMatches([...map.values()],kept);setSavedTickets(kept);setSavedMatches(matches);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(matches));setProgress('');setStatus('Verificare terminată. Meciuri actualizate: '+count+'.');}catch(e){setProgress('');setStatus('Verificare oprită: '+e.message);}finally{setBusy(false);}};
+ const dotColor=s=>s==='won'?'#35d17b':s==='lost'?'#ff5252':s==='void'?'#aab4c0':'#ffd34e';
+ const dotLabel=s=>s==='won'?'CÂȘTIGAT':s==='lost'?'PIERDUT':s==='void'?'ANULAT':'ÎN AȘTEPTARE';
+ const totalEvents=events.length;
+ return <SafeAreaView style={styles.safe}><View style={styles.header}><Text style={styles.brand}>ROBOT FOTBAL</Text><Text style={styles.sub}>ANALIZĂ AUTOMATĂ · THE RUNDOWN V2</Text></View>
+ <View style={styles.tabs}>{[['analiza','ANALIZĂ'],['meciuri','MECIURI'],['bilete','BILETE'],['istoric','ISTORIC'],['setari','SETĂRI']].map(([id,label])=><Pressable key={id} onPress={()=>setTab(id)} style={[styles.tab,tab===id&&styles.activeTab]}><Text style={[styles.tabText,tab===id&&styles.activeTabText]}>{label}</Text></Pressable>)}</View>
+ <ScrollView contentContainerStyle={styles.content}>
+ {tab==='analiza'&&<><View style={styles.hero}><Text style={styles.heroTitle}>Selecții cu cote mici și probabilitate ridicată</Text><Text style={styles.heroText}>Prioritate cote 1,10–1,30 · extindere la 1,45 doar dacă este necesar · maximum 30 selecții/bilet · țintă cotă totală 40 · 6 bilete.</Text></View>
+ <View style={styles.metrics}><View style={styles.metric}><Text style={styles.metricNum}>{catalogCount}</Text><Text style={styles.metricLabel}>PIEȚE API</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{eligibleCount}</Text><Text style={styles.metricLabel}>ELIGIBILE</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{totalEvents}</Text><Text style={styles.metricLabel}>MECIURI</Text></View></View>
+ <Text style={styles.status}>{status}</Text>{busy?<><ActivityIndicator size="large" color="#46d18a" style={{margin:20}}/><Text style={styles.status}>{progress||"Se caută…"}</Text></>:<><Pressable style={styles.primary} onPress={loadCatalog}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL API</Text></Pressable><Pressable style={styles.secondary} onPress={analyze}><Text style={styles.secondaryText}>2. ANALIZEAZĂ MECIURILE ȘI GENEREAZĂ</Text></Pressable></>}
+ <Text style={styles.note}>Aplicația filtrează exclusiv competiții europene de fotbal. Catalogul de piețe al API este comun; se folosesc numai piețele eligibile pentru evenimentele europene returnate de API. Ținta este minimum 40 de piețe reale, dacă planul și competiția le oferă. Biletele prioritizează mai întâi cotele 1,10–1,30, apoi 1,31–1,45 și folosesc cote mai mari numai dacă nu se poate atinge ținta altfel. Nu sunt fabricate cote sau probabilități.</Text>
+ {tickets.length>0&&<><Text style={styles.section}>BILETE GENERATE · ȘANSE ESTIMATE</Text>{tickets.map(t=><View key={'generated-'+t.id} style={styles.ticket}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>BILET {t.id}</Text><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View><Text style={styles.ticketChance}>ȘANSĂ ESTIMATĂ BILET: {(ticketProbability(t)*100).toFixed(2)}%</Text>{t.legs.map((p,j)=><View key={j} style={styles.pick}><Text style={styles.pickMatch}>{p.match}</Text><Text style={styles.pickChoice}>{p.selection} · cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>Șansă estimată: {(p.prob*100).toFixed(1)}% · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'}</Text></View>)}</View>)}</>}{lastUpdate?<Text style={styles.muted}>Ultima analiză: {lastUpdate}</Text>:null}</>}
+ {tab==='meciuri'&&(()=>{const list=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()].sort((a,b)=>new Date(eventTime(a)||0)-new Date(eventTime(b)||0));const selected=list.find(e=>String(e.event_id)===String(selectedEventId));if(selected){const teams=eventTeams(selected),rows=eventMarketRows(selected);const grouped=[...new Set(rows.map(r=>r.market))];return <><Pressable style={styles.backButton} onPress={()=>setSelectedEventId(null)}><Text style={styles.secondaryText}>← ÎNAPOI LA LISTA MECIURILOR</Text></Pressable><Text style={styles.section}>{teams.home} – {teams.away}</Text><Text style={styles.note}>{eventTime(selected)?new Date(eventTime(selected)).toLocaleString():'Data indisponibilă'} · {grouped.length} piețe · {rows.length} cote disponibile</Text>{grouped.length?grouped.map((name,i)=><View key={name+'-'+i} style={styles.ticket}><Text style={styles.ticketTitle}>{name}</Text>{rows.filter(r=>r.market===name).map((r,j)=><View key={j} style={styles.pick}><Text style={styles.pickMatch}>{r.selection}{r.line!==''?' · '+r.line:''}</Text><Text style={styles.pickChoice}>Cotă: {r.odd.toFixed(2)} · {r.prob===null?'Șansă: date insuficiente':('Șansă estimată: '+(r.prob*100).toFixed(1)+'%')}</Text><Text style={styles.pickProb}>Sursă cote: {r.book}</Text></View>)}</View>):<Text style={styles.status}>API-ul nu a returnat cote pentru acest meci.</Text>}</>;}return <><Text style={styles.section}>MECIURI GĂSITE</Text><Text style={styles.note}>Apasă pe un meci pentru a vedea toate piețele și cotele returnate de API. Meciurile scanate rămân salvate local până la 12 ore după ora de start.</Text>{list.length?list.map(e=>{const teams=eventTeams(e),count=eventMarketRows(e).length;return <Pressable key={String(e.event_id)} style={styles.matchCard} onPress={()=>setSelectedEventId(String(e.event_id))}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>{teams.home} – {teams.away}</Text><Text style={styles.matchArrow}>›</Text></View><Text style={styles.pickProb}>{eventTime(e)?new Date(eventTime(e)).toLocaleString():'Data indisponibilă'} · {arr(e.markets).length} piețe · {count} cote</Text></Pressable>; }):<Text style={styles.status}>Nu există meciuri salvate. Intră în ANALIZĂ și scanează meciurile.</Text>}</>})()} {tab==='bilete'&&<><Text style={styles.section}>BILETE SALVATE</Text><Pressable style={styles.primary} onPress={verifySaved} disabled={busy}><Text style={styles.primaryText}>VERIFICĂ BILETELE SALVATE</Text></Pressable><Text style={styles.note}>Biletele și meciurile sunt păstrate pe telefon și se șterg automat la 12 ore după ultimul meci al fiecărui bilet.</Text>{savedTickets.length?savedTickets.map((t,i)=>{const st=ticketState(t);return <View key={String(t.id)+'-'+(t.createdAt||i)} style={styles.ticket}><View style={styles.ticketHead}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(st)}]}/><Text style={styles.ticketTitle}>BILET {t.id} · {dotLabel(st)}</Text></View><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View>{t.legs.map((p,j)=><View key={j} style={styles.pick}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(p.state||'pending')}]}/><Text style={styles.pickMatch}>{p.match}</Text></View><Text style={styles.pickChoice}>{p.selection} · cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>{(p.prob*100).toFixed(1)}% · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'}</Text></View>)}</View>;}):<Text style={styles.status}>Nu ai bilete salvate. Generează biletele în ANALIZĂ pentru salvare automată.</Text>}</>}
+ {tab==='istoric'&&<><Text style={styles.section}>ISTORIC LOCAL</Text><Pressable style={styles.secondary} onPress={verifySaved}><Text style={styles.secondaryText}>VERIFICĂ BILETELE SALVATE</Text></Pressable>{history.length?history.map((h,i)=><View key={i} style={styles.ticket}><Text style={styles.ticketTitle}>{new Date(h.savedAt).toLocaleString()}</Text><Text style={styles.pickChoice}>{h.tickets.length} bilete arhivate</Text></View>):<Text style={styles.status}>Istoricul se completează automat la salvarea biletelor.</Text>}</>}
+ {tab==='setari'&&<><Text style={styles.section}>CHEIE API THERUNDOWN</Text><Text style={styles.note}>Cheia este păstrată numai în memoria locală a aplicației. Nu o publica în repository sau în mesaje.</Text><TextInput value={key} onChangeText={setKey} placeholder="Introdu cheia API" placeholderTextColor="#8491a4" secureTextEntry autoCapitalize="none" style={styles.input}/><Pressable style={styles.primary} onPress={saveKey}><Text style={styles.primaryText}>SALVEAZĂ CHEIA</Text></Pressable><Text style={styles.status}>{saved?'Cheie salvată local.':'Cheia nu este încă salvată.'}</Text><Text style={styles.note}>Sursă: TheRundown API v2. Cererile de evenimente sunt limitate la 12 ID-uri de piață per solicitare și sunt separate de minimum 1,1 secunde. La HTTP 429 aplicația se oprește și nu reîncearcă automat.</Text></>}
+ <Text style={styles.disclaimer}>Atenție: probabilitățile sunt estimări matematice derivate din cotele disponibile, nu garanții. Aplicația nu plasează pariuri.</Text>
+ </ScrollView></SafeAreaView>;
+}
+const styles=StyleSheet.create({
+ safe:{flex:1,backgroundColor:'#070d1b'},
+ header:{paddingTop:20,paddingBottom:17,alignItems:'center',backgroundColor:'#111b35',borderBottomWidth:2,borderBottomColor:'#25d6a2'},
+ brand:{color:'#48f0b5',fontSize:27,fontWeight:'900',letterSpacing:2,textShadowColor:'#168b75',textShadowRadius:12},
+ sub:{color:'#a9c5e8',fontSize:10,letterSpacing:1.5,marginTop:5},
+ tabs:{flexDirection:'row',backgroundColor:'#111a30',borderBottomWidth:1,borderBottomColor:'#26395a'},
+ tab:{flex:1,paddingVertical:14,alignItems:'center',borderBottomWidth:3,borderBottomColor:'transparent'},
+ activeTab:{borderBottomColor:'#35e0a1',backgroundColor:'#1a2e43'},
+ tabText:{fontSize:10,color:'#8498b8',fontWeight:'900'},
+ activeTabText:{color:'#52f2bd'},
+ content:{padding:15,paddingBottom:40},
+ hero:{backgroundColor:'#172a48',borderWidth:1,borderColor:'#286b75',borderRadius:16,padding:17,marginBottom:14,elevation:4},
+ heroTitle:{color:'#ffffff',fontSize:20,fontWeight:'900'},
+ heroText:{color:'#c0d3eb',fontSize:12,lineHeight:19,marginTop:7},
+ metrics:{flexDirection:'row',gap:8,marginBottom:14},
+ metric:{flex:1,backgroundColor:'#172943',padding:13,borderRadius:13,alignItems:'center',borderWidth:1,borderColor:'#304866'},
+ metricNum:{fontSize:24,color:'#53e6b2',fontWeight:'900'},
+ metricLabel:{fontSize:9,color:'#b7c8df',fontWeight:'900',marginTop:3},
+ status:{color:'#e4efff',backgroundColor:'#182943',borderLeftWidth:4,borderLeftColor:'#38d9a4',padding:13,borderRadius:10,fontSize:12,lineHeight:18,marginVertical:10},
+ primary:{backgroundColor:'#39dda0',padding:15,borderRadius:12,alignItems:'center',marginTop:8,elevation:3},
+ primaryText:{color:'#07182a',fontWeight:'900',fontSize:12},
+ secondary:{backgroundColor:'#172d49',borderColor:'#38dba4',borderWidth:1.5,padding:14,borderRadius:12,alignItems:'center',marginTop:10},
+ secondaryText:{color:'#55efbd',fontWeight:'900',fontSize:11},
+ note:{color:'#9fb2ce',fontSize:11,lineHeight:17,marginTop:14},
+ muted:{color:'#8da3c2',fontSize:10,marginTop:12},
+ section:{color:'#f4f7ff',fontWeight:'900',fontSize:18,marginBottom:12,letterSpacing:0.5},
+ input:{backgroundColor:'#14243e',borderWidth:1.5,borderColor:'#3c6280',borderRadius:12,padding:14,color:'#fff',marginTop:10},
+ dot:{width:11,height:11,borderRadius:6,borderWidth:1,borderColor:'#ffffff55'},
+ ticket:{backgroundColor:'#142640',borderWidth:1,borderColor:'#2b4a69',borderRadius:14,padding:13,marginTop:12,elevation:2},
+ matchCard:{backgroundColor:'#172b47',borderWidth:1,borderColor:'#327b78',borderRadius:13,padding:14,marginTop:10},
+ matchArrow:{color:'#55efbd',fontSize:24,fontWeight:'900'},
+ backButton:{backgroundColor:'#172d49',borderColor:'#38dba4',borderWidth:1,padding:12,borderRadius:10,alignItems:'center',marginBottom:14},
+ ticketHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:10},
+ ticketTitle:{color:'#fff',fontWeight:'900',fontSize:13},
+ total:{color:'#57efb5',fontWeight:'900'},
+ ticketChance:{color:'#ffd66b',fontWeight:'900',fontSize:12,marginBottom:8},
+ pick:{borderTopWidth:1,borderTopColor:'#2e4664',paddingVertical:10},
+ pickMatch:{color:'#e8f1ff',fontWeight:'800',fontSize:12,flexShrink:1},
+ pickChoice:{color:'#67e8bb',fontWeight:'800',fontSize:12,marginTop:4},
+ pickProb:{color:'#a9bad3',fontSize:10,marginTop:4},
+ disclaimer:{color:'#8295b2',fontSize:10,lineHeight:15,marginTop:22,textAlign:'center'}
+});;
