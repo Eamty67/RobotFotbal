@@ -23,23 +23,28 @@ function collectPicks(events){
  const out=[];
  for(const ev of arr(events)){
   const teams=arr(ev.teams);
-  const home=teams.find(t=>!t.is_away)?.name||ev.home_team||ev.home||'Gazde';
-  const away=teams.find(t=>t.is_away)?.name||ev.away_team||ev.away||'Oaspeți';
+  const home=teams.find(t=>t.is_home===true)?.name||teams.find(t=>t.is_away===false)?.name||ev.home_team||ev.home||'Gazde';
+  const away=teams.find(t=>t.is_away===true)?.name||teams.find(t=>t.is_home===false)?.name||ev.away_team||ev.away||'Oaspeți';
   for(const m of arr(ev.markets)){
-   const mid=m.market_id??m.id;
-   const mname=marketName(m);
+   const mid=m.market_id??m.id,mname=marketName(m);
    if(!eligible({name:mname}))continue;
    const groups=new Map();
    for(const p of arr(m.participants)){
     const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
-    const line=p.line??p.value??m.line??'';
-    const key=String(line);
-    if(!groups.has(key))groups.set(key,[]);
-    const priceRows=arr(p.prices).length?arr(p.prices):[p];
-    for(const pr of priceRows){
-     const odd=dec(pr.price??pr.odds??pr.decimal_odds);
-     if(!odd||odd<MIN_ODD)continue;
-     groups.get(key).push({outcome,line,odd,book:pr.affiliate_id??pr.affiliate??pr.bookmaker_id,closed:pr.closed_at});
+    const lines=arr(p.lines).length?arr(p.lines):[p];
+    for(const ln of lines){
+     const line=ln.value??ln.line??p.line??p.value??m.line??'',key=String(line);
+     if(!groups.has(key))groups.set(key,[]);
+     const prices=ln.prices??p.prices;
+     let priceRows=[];
+     if(Array.isArray(prices))priceRows=prices;
+     else if(prices&&typeof prices==='object')priceRows=Object.entries(prices).map(([affiliate_id,v])=>({...v,affiliate_id}));
+     else priceRows=[ln.price!==undefined?ln:p];
+     for(const pr of priceRows){
+      const odd=dec(pr.price??pr.odds??pr.decimal_odds);
+      if(!odd||odd<MIN_ODD)continue;
+      groups.get(key).push({outcome,line,odd,book:pr.affiliate_id??pr.affiliate??pr.bookmaker_id});
+     }
     }
    }
    for(const [,rows] of groups){
@@ -48,10 +53,7 @@ function collectPicks(events){
     for(const [,same] of byBook){
      if(same.length<2)continue;
      const inv=same.reduce((s,x)=>s+1/x.odd,0);
-     for(const row of same){
-      const prob=(1/row.odd)/inv;
-      out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob,when:ev.event_date||ev.start_time||ev.event_start||ev.date||'',marketId:mid,market:mname,book:row.book});
-     }
+     for(const row of same)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:ev.event_date||ev.start_time||ev.event_start||ev.date||'',marketId:mid,market:mname,book:row.book});
     }
    }
   }
@@ -73,25 +75,66 @@ function buildTickets(picks){
  return tickets;
 }
 export default function App(){
- const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('analiza'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState('');
+ const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('analiza'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState('');
  useEffect(()=>{(async()=>{const k=await AsyncStorage.getItem('api_key');if(k){setKey(k);setSaved(true);}const h=await AsyncStorage.getItem('history');if(h)setHistory(JSON.parse(h));})();},[]);
  const request=async(path)=>{const response=await fetch(BASE+path,{headers:{'X-TheRundown-Key':key.trim(),'Accept':'application/json'}});if(response.status===429)throw new Error('Limită API 429. Aplicația oprește solicitările. Încearcă după expirarea perioadei de limitare.');const body=await response.text();if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));try{return JSON.parse(body);}catch(e){throw new Error('Răspuns API invalid.');}};
  const saveKey=async()=>{if(!key.trim()){Alert.alert('Cheie lipsă','Introdu cheia API.');return;}await AsyncStorage.setItem('api_key',key.trim());setSaved(true);setStatus('Cheia a fost salvată local pe telefon.');};
  const loadCatalog=async()=>{if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia TheRundown.');setBusy(true);try{const s=await request('/sports');await new Promise(r=>setTimeout(r,1100));const m=await request('/markets');const ss=arr(s.sports||s.data||s);const mm=arr(m.markets||m.data||m);setSports(ss);setMarkets(mm);const elig=mm.filter(eligible);setCatalogCount(mm.length);setEligibleCount(elig.length);setStatus('Catalog încărcat: '+ss.length+' competiții în catalog, '+mm.length+' piețe totale; se vor folosi numai piețele eligibile la meciuri din Europa.');}catch(e){setStatus(e.message);}finally{setBusy(false);}};
- const analyze=async()=>{if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');if(!markets.length)return Alert.alert('Catalog necesar','Apasă mai întâi „Încarcă catalogul”.');setBusy(true);setEvents([]);setTickets([]);try{
-  const ms=markets.filter(eligible);setCatalogCount(markets.length);setEligibleCount(ms.length);
-  if(ms.length<40){setStatus('API oferă '+ms.length+' piețe eligibile din '+markets.length+'. Nu inventăm piețe pentru a ajunge la 40.');}
-  const soccer=sports.filter(isEuropeFootballSport);
-  if(!soccer.length)throw new Error('API-ul nu a returnat competiții europene de fotbal în catalog. Nu vor fi analizate alte sporturi sau competiții din afara Europei.');
-  const dates=Array.from({length:3},(_,i)=>{const d=new Date();d.setUTCDate(d.getUTCDate()+i);return fmtDate(d);});
-  const batches=[];for(let i=0;i<ms.length;i+=12)batches.push(ms.slice(i,i+12).map(m=>m.market_id??m.id).filter(Boolean));
-  const all=[];let calls=0;
-  for(const date of dates){for(const sp of soccer){for(const ids of batches){if(!ids.length)continue;if(calls)await new Promise(r=>setTimeout(r,1100));const data=await request('/sports/'+(sp.sport_id??sp.id)+'/events/'+date+'?market_ids='+ids.join(',')+'&affiliate_ids='+BOOKS+'&main_line=true&hide_closed=true');all.push(...arr(data.events||data.data));calls++;}}}
-  const unique=new Map();for(const e of all)unique.set(e.event_id||JSON.stringify(e),e);const ev=[...unique.values()];setEvents(ev);
-  const picks=collectPicks(ev);const built=buildTickets(picks);setTickets(built);setLastUpdate(new Date().toLocaleString());
-  const message='Evenimente: '+ev.length+' · Selecții evaluate: '+picks.length+' · Piețe eligibile din catalog: '+ms.length+'. Bilete complete: '+built.length+'.';
-  setStatus(message+(built.length?'':' Nu există suficiente cote reale pentru a atinge cota totală 40 în condițiile stabilite.'));
- }catch(e){setStatus(e.message);}finally{setBusy(false);}};
+ const analyze=async()=>{
+  if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');
+  if(!markets.length)return Alert.alert('Catalog necesar','Apasă mai întâi „Încarcă catalogul”.');
+  setBusy(true);setEvents([]);setTickets([]);setProgress('Pregătesc lista competițiilor europene…');
+  try{
+   const ms=markets.filter(eligible);setCatalogCount(markets.length);setEligibleCount(ms.length);
+   const soccer=sports.filter(isEuropeFootballSport);
+   if(!soccer.length){
+    const found=sports.map(s=>(s.sport_id??s.id??'?')+': '+sportLabel(s)).join(' | ');
+    throw new Error('Nu am identificat competiții europene de fotbal. Catalog API: '+found.slice(0,900));
+   }
+   const ids=soccer.map(s=>s.sport_id??s.id).filter(Boolean);
+   setProgress('Verific calendarul API pentru '+ids.length+' competiții europene…');
+   const datesResponse=await request('/sports/dates?format=iso8601&exclude_canceled=true&sport_ids='+ids.join(','));
+   const dateMap=datesResponse?.data&&typeof datesResponse.data==='object'?datesResponse.data:datesResponse;
+   const today=new Date();today.setUTCHours(0,0,0,0);
+   const limit=new Date(today);limit.setUTCDate(limit.getUTCDate()+7);
+   const tasks=[];
+   for(const sp of soccer){
+    const sid=String(sp.sport_id??sp.id);
+    let raw=dateMap?.[sid]?.dates??dateMap?.[sid]??[];
+    if(!Array.isArray(raw)&&raw&&typeof raw==='object')raw=raw.dates||[];
+    const ds=arr(raw).map(v=>{
+     if(typeof v==='number'||/^\\d{10,13}$/.test(String(v))){
+      const num=Number(v);return new Date(num<1e12?num*1000:num).toISOString().slice(0,10);
+     }
+     return String(v).slice(0,10);
+    }).filter(d=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d))
+     .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
+    for(const d of [...new Set(ds)])tasks.push({sp,date:d});
+   }
+   if(!tasks.length){
+    const sample=Object.keys(dateMap||{}).slice(0,15).join(', ');
+    throw new Error('Calendarul API nu a returnat date viitoare pentru competițiile europene selectate. ID-uri verificate: '+ids.join(', ')+'. Chei calendar: '+sample);
+   }
+   const all=[];let calls=0;
+   for(const task of tasks){
+    const sid=task.sp.sport_id??task.sp.id;
+    setProgress('Caut meciuri: '+sportLabel(task.sp)+' · '+task.date+' · '+(calls+1)+'/'+tasks.length+' solicitări');
+    if(calls)await new Promise(r=>setTimeout(r,1100));
+    const data=await request('/sports/'+sid+'/events/'+task.date+'?affiliate_ids='+BOOKS+'&main_line=true&hide_closed=true');
+    all.push(...arr(data.events||data.data));
+    calls++;
+    const current=new Map();for(const e of all)current.set(e.event_id||JSON.stringify(e),e);
+    setEvents([...current.values()]);
+   }
+   const unique=new Map();for(const e of all)unique.set(e.event_id||JSON.stringify(e),e);
+   const ev=[...unique.values()];
+   const picks=collectPicks(ev),built=buildTickets(picks);
+   setTickets(built);setLastUpdate(new Date().toLocaleString());setProgress('');
+   const message='Competiții europene verificate: '+soccer.length+' · Solicitări: '+calls+' · Meciuri: '+ev.length+' · Selecții evaluate: '+picks.length+' · Piețe eligibile în catalog: '+ms.length+'. Bilete complete: '+built.length+'.';
+   setStatus(message+(built.length?'':' Nu există suficiente cote reale pentru a atinge cota totală 40.'));
+  }catch(e){setProgress('');setStatus(e.message);}
+  finally{setBusy(false);}
+ };
  const saveHistory=async()=>{const entry={savedAt:new Date().toISOString(),tickets};const next=[entry,...history].slice(0,50);setHistory(next);await AsyncStorage.setItem('history',JSON.stringify(next));Alert.alert('Salvat','Biletele au fost salvate pe telefon.');};
  const totalEvents=events.length;
  return <SafeAreaView style={styles.safe}><View style={styles.header}><Text style={styles.brand}>ROBOT FOTBAL</Text><Text style={styles.sub}>ANALIZĂ AUTOMATĂ · THE RUNDOWN V2</Text></View>
@@ -99,7 +142,7 @@ export default function App(){
  <ScrollView contentContainerStyle={styles.content}>
  {tab==='analiza'&&<><View style={styles.hero}><Text style={styles.heroTitle}>Selecții după probabilitate</Text><Text style={styles.heroText}>Cota minimă individuală 1,10 · maximum 30 selecții/bilet · țintă cotă totală 40 · 6 bilete.</Text></View>
  <View style={styles.metrics}><View style={styles.metric}><Text style={styles.metricNum}>{catalogCount}</Text><Text style={styles.metricLabel}>PIEȚE API</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{eligibleCount}</Text><Text style={styles.metricLabel}>ELIGIBILE</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{totalEvents}</Text><Text style={styles.metricLabel}>MECIURI</Text></View></View>
- <Text style={styles.status}>{status}</Text>{busy?<ActivityIndicator size="large" color="#46d18a" style={{margin:20}}/>:<><Pressable style={styles.primary} onPress={loadCatalog}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL API</Text></Pressable><Pressable style={styles.secondary} onPress={analyze}><Text style={styles.secondaryText}>2. ANALIZEAZĂ MECIURILE ȘI GENEREAZĂ</Text></Pressable></>}
+ <Text style={styles.status}>{status}</Text>{busy?<><ActivityIndicator size="large" color="#46d18a" style={{margin:20}}/><Text style={styles.status}>{progress||"Se caută…"}</Text></>:<><Pressable style={styles.primary} onPress={loadCatalog}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL API</Text></Pressable><Pressable style={styles.secondary} onPress={analyze}><Text style={styles.secondaryText}>2. ANALIZEAZĂ MECIURILE ȘI GENEREAZĂ</Text></Pressable></>}
  <Text style={styles.note}>Aplicația filtrează exclusiv competiții europene de fotbal. Catalogul de piețe al API este comun; se folosesc numai piețele eligibile pentru evenimentele europene returnate de API. Ținta este minimum 40 de piețe reale, dacă planul și competiția le oferă. Nu sunt fabricate cote sau probabilități.</Text>
  {lastUpdate?<Text style={styles.muted}>Ultima analiză: {lastUpdate}</Text>:null}</>}
  {tab==='bilete'&&<><Text style={styles.section}>BILETE GENERATE</Text>{tickets.length>0?<><Pressable style={styles.secondary} onPress={saveHistory}><Text style={styles.secondaryText}>SALVEAZĂ ÎN ISTORIC</Text></Pressable>{tickets.map(t=><View key={t.id} style={styles.ticket}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>BILET {t.id}</Text><Text style={styles.total}>COTĂ {t.total.toFixed(2)}</Text></View>{t.legs.map((p,i)=><View key={i} style={styles.pick}><Text style={styles.pickMatch}>{p.match}</Text><Text style={styles.pickChoice}>{p.selection}  ·  cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>Probabilitate estimată: {(p.prob*100).toFixed(1)}% · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'}</Text></View>)}</View>)}</>:<Text style={styles.status}>Nu există bilete complete. Rulează analiza după încărcarea catalogului.</Text>}</>}
