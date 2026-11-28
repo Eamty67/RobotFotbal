@@ -168,5 +168,40 @@ export default function App(){
  </ScrollView></SafeAreaView>;
 }
 const styles=StyleSheet.create({
- safe:{flex:1,backgroundColor:'#08111f'},header:{paddingTop:18,paddingBottom:15,alignItems:'center',backgroundColor:'#101d30'},brand:{color:'#48d995',fontSize:25,fontWeight:'900',letterSpacing:2},sub:{color:'#a9b8cb',fontSize:10,letterSpacing:1.4,marginTop:4},tabs:{flexDirection:'row',backgroundColor:'#122138'},tab:{flex:1,paddingVertical:13,alignItems:'center',borderBottomWidth:2,borderBottomColor:'transparent'},activeTab:{borderBottomColor:'#48d995'},tabText:{fontSize:10,color:'#9cabc0',fontWeight:'800'},activeTabText:{color:'#48d995'},content:{padding:15,paddingBottom:40},hero:{backgroundColor:'#14243a',borderRadius:14,padding:17,marginBottom:14},heroTitle:{color:'#fff',fontSize:20,fontWeight:'800'},heroText:{color:'#bdc9d8',fontSize:12,lineHeight:19,marginTop:7},metrics:{flexDirection:'row',gap:8,marginBottom:14},metric:{flex:1,backgroundColor:'#14243a',padding:13,borderRadius:12,alignItems:'center'},metricNum:{fontSize:24,color:'#48d995',fontWeight:'900'},metricLabel:{fontSize:9,color:'#aebdd0',fontWeight:'800',marginTop:3},status:{color:'#dbe5f1',backgroundColor:'#14243a',padding:13,borderRadius:10,fontSize:12,lineHeight:18,marginVertical:10},primary:{backgroundColor:'#32c982',padding:15,borderRadius:10,alignItems:'center',marginTop:8},primaryText:{color:'#061529',fontWeight:'900',fontSize:12},secondary:{borderColor:'#32c982',borderWidth:1,padding:14,borderRadius:10,alignItems:'center',marginTop:10},secondaryText:{color:'#55dfa0',fontWeight:'900',fontSize:11},note:{color:'#91a2b9',fontSize:11,lineHeight:17,marginTop:14},muted:{color:'#7f91a9',fontSize:10,marginTop:12},section:{color:'#f4f7fb',fontWeight:'900',fontSize:17,marginBottom:12},input:{backgroundColor:'#14243a',borderWidth:1,borderColor:'#31445f',borderRadius:10,padding:14,color:'#fff',marginTop:10},dot:{width:10,height:10,borderRadius:5},ticket:{backgroundColor:'#14243a',borderRadius:12,padding:13,marginTop:12},ticketHead:{flexDirection:'row',justifyContent:'space-between',marginBottom:10},ticketTitle:{color:'#fff',fontWeight:'900',fontSize:14},total:{color:'#48d995',fontWeight:'900'},pick:{borderTopWidth:1,borderTopColor:'#2b3c53',paddingVertical:9},pickMatch:{color:'#e8eef6',fontWeight:'700',fontSize:12},pickChoice:{color:'#55dfa0',fontWeight:'700',fontSize:12,marginTop:3},pickProb:{color:'#9cabc0',fontSize:10,marginTop:3},disclaimer:{color:'#72849c',fontSize:10,lineHeight:15,marginTop:22,textAlign:'center'}
-});
+ safe:{flex:1,backgroundColor:'#070d1b'},
+ header:{paddingTop:20,paddingBottom:17,alignItems:'center',backgroundColor:'#111b35',borderBottomWidth:2,borderBottomColor:'#25d6a2'},
+ brand:{color:'#48f0b5',fontSize:27,fontWeight:'900',letterSpacing:2,textShadowColor:'#168b75',textShadowRadius:12},
+ sub:{color:'#a9c5e8',fontSize:10,letterSpacing:1.5,marginTop:5},
+ tabs:{flexDirection:'row',backgroundColor:'#111a30',borderBottomWidth:1,borderBottomColor:'#26395a'},
+ tab:{flex:1,paddingVertical:14,alignItems:'center',borderBottomWidth:3,borderBottomColor:'transparent'},
+ activeTab:{borderBottomColor:'#35e0a1',backgroundColor:'#1a2e43'},
+ tabText:{fontSize:10,color:'#8498b8',fontWeight:'900'},
+ activeTabText:{color:'#52f2bd'},
+ content:{padding:15,paddingBottom:40},
+ hero:{backgroundColor:'#172a48',borderWidth:1,borderColor:'#286b75',borderRadius:16,padding:17,marginBottom:14,elevation:4},
+ heroTitle:{color:'#ffffff',fontSize:20,fontWeight:'900'},
+ heroText:{color:'#c0d3eb',fontSize:12,lineHeight:19,marginTop:7},
+ metrics:{flexDirection:'row',gap:8,marginBottom:14},
+ metric:{flex:1,backgroundColor:'#172943',padding:13,borderRadius:13,alignItems:'center',borderWidth:1,borderColor:'#304866'},
+ metricNum:{fontSize:24,color:'#53e6b2',fontWeight:'900'},
+ metricLabel:{fontSize:9,color:'#b7c8df',fontWeight:'900',marginTop:3},
+ status:{color:'#e4efff',backgroundColor:'#182943',borderLeftWidth:4,borderLeftColor:'#38d9a4',padding:13,borderRadius:10,fontSize:12,lineHeight:18,marginVertical:10},
+ primary:{backgroundColor:'#39dda0',padding:15,borderRadius:12,alignItems:'center',marginTop:8,elevation:3},
+ primaryText:{color:'#07182a',fontWeight:'900',fontSize:12},
+ secondary:{backgroundColor:'#172d49',borderColor:'#38dba4',borderWidth:1.5,padding:14,borderRadius:12,alignItems:'center',marginTop:10},
+ secondaryText:{color:'#55efbd',fontWeight:'900',fontSize:11},
+ note:{color:'#9fb2ce',fontSize:11,lineHeight:17,marginTop:14},
+ muted:{color:'#8da3c2',fontSize:10,marginTop:12},
+ section:{color:'#f4f7ff',fontWeight:'900',fontSize:18,marginBottom:12,letterSpacing:0.5},
+ input:{backgroundColor:'#14243e',borderWidth:1.5,borderColor:'#3c6280',borderRadius:12,padding:14,color:'#fff',marginTop:10},
+ dot:{width:11,height:11,borderRadius:6,borderWidth:1,borderColor:'#ffffff55'},
+ ticket:{backgroundColor:'#142640',borderWidth:1,borderColor:'#2b4a69',borderRadius:14,padding:13,marginTop:12,elevation:2},
+ ticketHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:10},
+ ticketTitle:{color:'#fff',fontWeight:'900',fontSize:13},
+ total:{color:'#57efb5',fontWeight:'900'},
+ pick:{borderTopWidth:1,borderTopColor:'#2e4664',paddingVertical:10},
+ pickMatch:{color:'#e8f1ff',fontWeight:'800',fontSize:12,flexShrink:1},
+ pickChoice:{color:'#67e8bb',fontWeight:'800',fontSize:12,marginTop:4},
+ pickProb:{color:'#a9bad3',fontSize:10,marginTop:4},
+ disclaimer:{color:'#8295b2',fontSize:10,lineHeight:15,marginTop:22,textAlign:'center'}
+});;
