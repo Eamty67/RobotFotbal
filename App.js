@@ -1,27 +1,53 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet} from 'react-native';
+import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet, Linking} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BASE='https://therundown.io/api/v2';
-const BOOKS='3,19,23';
+const BOOKS='19,22,23';
 const TARGET=40;
 const MIN_ODD=1.10;
 const MAX_LEGS=30;
 const ALLOWED_GOAL_RANGES=new Set(['1-3','1-4','1-5','2-4','2-5','2-6','3-5','3-6']);
 function isAllowedGoalInterval(outcome,line,market){const m=String(market||'').toLowerCase();const text=String(outcome||'')+' '+String(line??'')+' '+m;const match=text.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(!match)return true;return ALLOWED_GOAL_RANGES.has(match[1]+'-'+match[2]);}
 const EUROPE_TOP_LEAGUES=[
- /england.*(premier league|epl)$/,/spain.*(la liga|primera division)$/,/germany.*(bundesliga)$/,/italy.*(serie a)$/,/france.*(ligue 1)$/,
- /netherlands.*(eredivisie)$/,/portugal.*(primeira liga|liga portugal)$/,/scotland.*(premiership)$/,/turkey.*(super lig|super league)$/,
- /belgium.*(pro league|jupiler pro league)$/,/austria.*(bundesliga)$/,/switzerland.*(super league)$/,/greece.*(super league)$/,
- /croatia.*(hnl|1 hnl|first league)$/,/czech.*(first league|chance liga|1 liga)$/,/poland.*(ekstraklasa)$/,/romania.*(superliga|liga i|liga 1)$/,
- /denmark.*(superliga)$/,/sweden.*(allsvenskan)$/,/norway.*(eliteserien)$/,/finland.*(veikkausliiga)$/,/ireland.*(premier division)$/,
- /ukraine.*(premier league)$/,/serbia.*(superliga)$/,/bulgaria.*(first league|parva liga)$/,/slovenia.*(prva liga)$/,
- /slovakia.*(super liga|nik[eé] liga)$/,/hungary.*(nb i|nemzeti bajnoksag i)$/,/cyprus.*(first division)$/,
- /iceland.*(besta deild|premier league)$/,/wales.*(cymru premier)$/,/northern ireland.*(premiership)$/
+ /\b(epl|english premier league)\b|england.*(premier league|epl)/,
+ /\b(la liga|laliga|esp1)\b|spain.*(la liga|primera division)/,
+ /\b(bundesliga|ger1)\b|germany.*bundesliga/,
+ /\b(serie a|ita1)\b|italy.*serie a/,
+ /\b(ligue 1|fra1)\b|france.*ligue 1/,
+ /\beredivisie\b|netherlands.*eredivisie/,
+ /\b(primeira liga|liga portugal)\b|portugal.*(primeira liga|liga portugal)/,
+ /\b(scottish premiership)\b|scotland.*premiership/,
+ /\b(super lig|super league)\b|turkey.*(super lig|super league)/,
+ /\b(jupiler pro league|pro league)\b|belgium.*(pro league|jupiler)/,
+ /\baustria.*bundesliga\b/,
+ /\bswiss super league\b|switzerland.*super league/,
+ /\b(greek super league)\b|greece.*super league/,
+ /\b(hnl|1 hnl|croatian first league)\b|croatia.*(hnl|first league)/,
+ /\b(chance liga|czech first league|1 liga)\b|czech.*(first league|chance liga)/,
+ /\bekstraklasa\b|poland.*ekstraklasa/,
+ /\b(romanian superliga|superliga|liga i)\b|romania.*(superliga|liga i|liga 1)/,
+ /\b(danish superliga)\b|denmark.*superliga/,
+ /\ballsvenskan\b|sweden.*allsvenskan/,
+ /\beliteserien\b|norway.*eliteserien/,
+ /\bveikkausliiga\b|finland.*veikkausliiga/,
+ /\b(irish premier division)\b|ireland.*premier division/,
+ /\bukrainian premier league\b|ukraine.*premier league/,
+ /\bserbian superliga\b|serbia.*superliga/,
+ /\b(parva liga|bulgarian first league)\b|bulgaria.*(first league|parva liga)/,
+ /\bprva liga\b|slovenia.*prva liga/,
+ /\b(super liga|nik[eé] liga)\b|slovakia.*(super liga|nik[eé] liga)/,
+ /\b(nb i|nemzeti bajnoksag i)\b|hungary.*(nb i|nemzeti bajnoksag i)/,
+ /\b(cyprus first division)\b|cyprus.*first division/,
+ /\b(besta deild)\b|iceland.*(besta deild|premier league)/,
+ /\bcymru premier\b|wales.*cymru premier/,
+ /\bnorthern ireland.*premiership\b/
 ];
-const EUROPE_NATIONAL_COMPETITIONS=[/uefa.*(nations league|euro|european championship|european qualifiers|euro qualification)/,/international.*(europe|uefa).*national/];
+const EUROPE_NATIONAL_COMPETITIONS=[/uefa.*(champions league|europa league|conference league|nations league|euro|european championship|european qualifiers|euro qualification)/,/\b(ucl|uel|uecl)\b/,/international.*(europe|uefa).*national/];
 const NON_EUROPE_WORDS=['mls','major league soccer','liga mx','jpn1','j league','a league','australia','k league','south korea','saudi','brasileirao','brazil','libertadores','sudamericana','concacaf','africa cup','caf','world cup','fifa club world cup'];
-function sportLabel(s){return norm(s.sport_name||s.name||s.label||s.description||s.league_name||s.competition_name||s.sport||'').replace(/[_–—]/g,' ').replace(/\s+/g,' ').trim();}
+function sportLabel(s){return [s.sport_name,s.name,s.label,s.description,s.league_name,s.competition_name,s.sport,s.abbreviation,s.short_name,s.slug].filter(Boolean).join(' ').toLowerCase().replace(/[_–—]/g,' ').replace(/\s+/g,' ').trim();}
+function datesForSport(response,sid){const roots=[response?.data,response?.sports,response];for(const root of roots){let node=Array.isArray(root)?root.find(x=>String(x.sport_id??x.id)===String(sid)):root?.[String(sid)];if(node===undefined||node===null)continue;const dates=node?.dates??node?.available_dates??node;if(Array.isArray(dates))return dates;}return [];}
+function extractEvents(response){if(Array.isArray(response?.events))return response.events;if(Array.isArray(response?.data))return response.data;if(Array.isArray(response?.data?.events))return response.data.events;if(Array.isArray(response?.results))return response.results;return [];}
 function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;return EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n));}
 const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','both teams','btts','team total','first half','second half','half time','halftime','period'];
@@ -32,6 +58,9 @@ let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
 function pruneMatches(matches,tickets){const now=Date.now();return [...new Map(arr(matches).filter(e=>{const when=new Date(eventTime(e)||0).getTime();return Number.isFinite(when)&&when>0&&now<=when+43200000;}).map(e=>[String(e.event_id),e])).values()];}
+function expectedOutcomes(market){const n=norm(market);if(/double chance/.test(n))return 3;if(/1x2|match result|three way|3-way|moneyline|winner/.test(n))return 3;if(/both teams|btts/.test(n))return 2;if(/total|over.?under|team total/.test(n))return 2;return null;}
+function bookmakerName(id){const names={'19':'DraftKings','22':'BetMGM','23':'FanDuel'};return names[String(id)]||('Bookmaker '+String(id||'necunoscut'));}
+function pct(p,digits=2){return Number.isFinite(Number(p))?(Number(p)*100).toFixed(digits)+'%':'indisponibilă';}
 function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
 function eventMarketRows(ev){
  const result=[];
@@ -58,8 +87,10 @@ function eventMarketRows(ev){
    }
   }
   for(const g of groups.values()){
-   const inv=g.rows.reduce((sum,x)=>sum+1/x.odd,0);
-   for(const row of g.rows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:g.rows.length>1?(1/row.odd)/inv:null});
+   const uniqueRows=[...new Map(g.rows.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
+   const expected=expectedOutcomes(market),complete=expected!==null&&uniqueRows.length===expected;
+   const inv=uniqueRows.reduce((sum,x)=>sum+1/x.odd,0);
+   for(const row of uniqueRows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null});
   }
  }
  return result;
@@ -106,9 +137,11 @@ function collectPicks(events){
     const byBook=new Map();
     for(const row of rows){const k=String(row.book??'unknown');if(!byBook.has(k))byBook.set(k,[]);byBook.get(k).push(row);}
     for(const [,same] of byBook){
-     if(same.length<2)continue;
-     const inv=same.reduce((s,x)=>s+1/x.odd,0);
-     for(const row of same)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:ev.event_date||ev.start_time||ev.event_start||ev.date||'',marketId:mid,market:mname,book:row.book});
+     const uniqueSame=[...new Map(same.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
+     const expected=expectedOutcomes(mname);
+     if(expected===null||uniqueSame.length!==expected)continue;
+     const inv=uniqueSame.reduce((s,x)=>s+1/x.odd,0);
+     for(const row of uniqueSame)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:eventTime(ev),marketId:mid,market:mname,book:row.book});
     }
    }
   }
@@ -187,7 +220,7 @@ export default function App(){
    };
    for(const sp of soccer){
     const sid=String(sp.sport_id??sp.id);
-    let raw=dateMap?.[sid]?.dates??dateMap?.[sid]??datesResponse?.dates?.[sid]??[];
+    let raw=datesForSport(datesResponse,sid);
     if(!Array.isArray(raw)&&raw&&typeof raw==='object')raw=raw.dates||[];
     const ds=arr(raw).map(toApiDate).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))
      .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
@@ -208,7 +241,7 @@ export default function App(){
     setProgress('Caut meciuri: '+sportLabel(task.sp)+' · '+task.date+' · '+(calls+1)+'/'+tasks.length+' solicitări');
     if(calls)await new Promise(r=>setTimeout(r,1100));
     const data=await request('/sports/'+sid+'/events/'+task.date+'?affiliate_ids='+BOOKS+'&main_line=true&hide_closed=true');
-    all.push(...arr(data.events||data.data));
+    all.push(...extractEvents(data));
     calls++;
     const current=new Map();for(const e of all)current.set(e.event_id||JSON.stringify(e),e);
     setEvents([...current.values()]);
@@ -225,7 +258,8 @@ export default function App(){
   }catch(e){setProgress('');setStatus(e.message);}
   finally{setBusy(false);}
  };
- const generateManual=async()=>{if(busy)return;const source=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()];if(!source.length){Alert.alert('Nu există meciuri','Scanează mai întâi meciurile și încarcă datele cu cote.');return;}setBusy(true);setProgress('Construiesc biletele din meciurile deja salvate. Nu se apelează API-ul…');try{const picks=collectPicks(source),built=buildTickets(picks);if(!built.length){setTickets([]);setStatus('Nu se poate construi niciun bilet care să respecte simultan cota totală minimă 40, cota individuală 1.10 și maximum 30 selecții. Nu au fost inventate selecții.');return;}const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));const stored=cleanExpiredTickets([...added,...savedTickets]);setSavedTickets(stored);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));setTickets(built);setStatus('Generare manuală terminată: '+built.length+' bilete complete din '+source.length+' meciuri salvate și '+picks.length+' selecții eligibile.');setTab('analiza');}catch(e){setStatus('Eroare la generarea manuală: '+e.message);}finally{setProgress('');setBusy(false);}};
+ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.actionnetwork.com/soccer/public-betting');}catch(e){Alert.alert('Sursa nu poate fi deschisă','Deschide manual https://www.actionnetwork.com/soccer/public-betting');}};
+  const generateManual=async()=>{if(busy)return;const source=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()];if(!source.length){Alert.alert('Nu există meciuri','Scanează mai întâi meciurile și încarcă datele cu cote.');return;}setBusy(true);setProgress('Construiesc biletele din meciurile deja salvate. Nu se apelează API-ul…');try{const picks=collectPicks(source),built=buildTickets(picks);if(!built.length){setTickets([]);setStatus('Nu se poate construi niciun bilet care să respecte simultan cota totală minimă 40, cota individuală 1.10 și maximum 30 selecții. Nu au fost inventate selecții.');return;}const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));const stored=cleanExpiredTickets([...added,...savedTickets]);setSavedTickets(stored);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));setTickets(built);setStatus('Generare manuală terminată: '+built.length+' bilete complete din '+source.length+' meciuri salvate și '+picks.length+' selecții eligibile.');setTab('analiza');}catch(e){setStatus('Eroare la generarea manuală: '+e.message);}finally{setProgress('');setBusy(false);}};
  const verifySaved=async()=>{if(!savedTickets.length)return Alert.alert('Nu există bilete','Nu ai bilete salvate.');setBusy(true);setProgress('Verific rezultatele meciurilor salvate…');try{const ids=[...new Set(savedTickets.flatMap(t=>t.legs.map(p=>p.eventId)).filter(Boolean))],map=new Map(savedMatches.map(e=>[String(e.event_id),e]));let count=0;for(const id of ids){const old=map.get(String(id));if(!old)continue;const kick=new Date(eventTime(old)||0).getTime();if(kick>Date.now())continue;try{const r=await request('/events/'+encodeURIComponent(id)+'?affiliate_ids=0');map.set(String(id),{...old,...(r.event||r.data||r)});count++;}catch(e){if(String(e.message).includes('429'))throw e;}if(count<ids.length)await new Promise(r=>setTimeout(r,1100));setProgress('Meciuri verificate: '+count+'/'+ids.length);}const next=savedTickets.map(t=>({...t,legs:t.legs.map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}));const kept=cleanExpiredTickets(next),matches=pruneMatches([...map.values()],kept);setSavedTickets(kept);setSavedMatches(matches);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(matches));setProgress('');setStatus('Verificare terminată. Meciuri actualizate: '+count+'.');}catch(e){setProgress('');setStatus('Verificare oprită: '+e.message);}finally{setBusy(false);}};
  const dotColor=s=>s==='won'?'#35d17b':s==='lost'?'#ff5252':s==='void'?'#aab4c0':'#ffd34e';
  const dotLabel=s=>s==='won'?'CÂȘTIGAT':s==='lost'?'PIERDUT':s==='void'?'ANULAT':'ÎN AȘTEPTARE';
@@ -235,13 +269,13 @@ export default function App(){
  <ScrollView contentContainerStyle={styles.content}>
  {tab==='analiza'&&<><View style={styles.hero}><Text style={styles.heroTitle}>Selecții cu cote mici și probabilitate ridicată</Text><Text style={styles.heroText}>Prioritate: probabilitatea estimată cea mai mare · cotă minimă 1,10 · maximum 30 selecții/bilet · țintă cotă totală 40 · maximum 6 bilete.</Text></View>
  <View style={styles.metrics}><View style={styles.metric}><Text style={styles.metricNum}>{catalogCount}</Text><Text style={styles.metricLabel}>PIEȚE API</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{eligibleCount}</Text><Text style={styles.metricLabel}>ELIGIBILE</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{totalEvents}</Text><Text style={styles.metricLabel}>MECIURI</Text></View></View>
- <Text style={styles.status}>{status}</Text>{busy?<><ActivityIndicator size="large" color="#46d18a" style={{margin:20}}/><Text style={styles.status}>{progress||"Se caută…"}</Text></>:<><Pressable style={styles.primary} onPress={loadCatalog}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL API</Text></Pressable><Pressable style={styles.secondary} onPress={analyze}><Text style={styles.secondaryText}>2. SCANEAZĂ ȘI SALVEAZĂ MECIURILE</Text></Pressable><Pressable style={styles.primary} onPress={generateManual}><Text style={styles.primaryText}>3. GENEREAZĂ BILETE MANUAL</Text></Pressable></>}
+ <Text style={styles.status}>{status}</Text>{busy?<><ActivityIndicator size="large" color="#46d18a" style={{margin:20}}/><Text style={styles.status}>{progress||"Se caută…"}</Text></>:<><Pressable style={styles.primary} onPress={loadCatalog}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL API</Text></Pressable><Pressable style={styles.secondary} onPress={analyze}><Text style={styles.secondaryText}>2. SCANEAZĂ ȘI SALVEAZĂ MECIURILE</Text></Pressable><Pressable style={styles.primary} onPress={generateManual}><Text style={styles.primaryText}>3. GENEREAZĂ BILETE MANUAL</Text></Pressable><Pressable style={styles.secondary} onPress={openPopularMatches}><Text style={styles.secondaryText}>4. CELE MAI PARIATE MECIURI DE PE INTERNET</Text></Pressable></>}
  <Text style={styles.note}>Aplicația filtrează exclusiv competiții europene de fotbal. Catalogul de piețe al API este comun; se folosesc numai piețele eligibile pentru evenimentele europene returnate de API. Ținta este minimum 40 de piețe reale, dacă planul și competiția le oferă. Biletele se generează numai la cerere și ordonează selecțiile după probabilitatea estimată descrescător; generarea manuală folosește exclusiv meciurile și cotele deja salvate, fără apel API. Nu sunt fabricate cote sau probabilități.</Text>
- {tickets.length>0&&<><Text style={styles.section}>BILETE GENERATE · ȘANSE ESTIMATE</Text>{tickets.map(t=><View key={'generated-'+t.id} style={styles.ticket}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>BILET {t.id}</Text><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View><Text style={styles.ticketChance}>ȘANSĂ ESTIMATĂ BILET: {(ticketProbability(t)*100).toFixed(2)}%</Text>{t.legs.map((p,j)=><View key={j} style={styles.pick}><Text style={styles.pickMatch}>{p.match}</Text><Text style={styles.pickChoice}>{p.selection} · cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>Șansă estimată: {(p.prob*100).toFixed(1)}% · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'}</Text></View>)}</View>)}</>}{lastUpdate?<Text style={styles.muted}>Ultima analiză: {lastUpdate}</Text>:null}</>}
- {tab==='meciuri'&&(()=>{const list=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()].sort((a,b)=>new Date(eventTime(a)||0)-new Date(eventTime(b)||0));const selected=list.find(e=>String(e.event_id)===String(selectedEventId));if(selected){const teams=eventTeams(selected),rows=eventMarketRows(selected);const grouped=[...new Set(rows.map(r=>r.market))];return <><Pressable style={styles.backButton} onPress={()=>setSelectedEventId(null)}><Text style={styles.secondaryText}>← ÎNAPOI LA LISTA MECIURILOR</Text></Pressable><Text style={styles.section}>{teams.home} – {teams.away}</Text><Text style={styles.note}>{eventTime(selected)?new Date(eventTime(selected)).toLocaleString():'Data indisponibilă'} · {grouped.length} piețe · {rows.length} cote disponibile</Text>{grouped.length?grouped.map((name,i)=><View key={name+'-'+i} style={styles.ticket}><Text style={styles.ticketTitle}>{name}</Text>{rows.filter(r=>r.market===name).map((r,j)=><View key={j} style={styles.pick}><Text style={styles.pickMatch}>{r.selection}{r.line!==''?' · '+r.line:''}</Text><Text style={styles.pickChoice}>Cotă: {r.odd.toFixed(2)} · {r.prob===null?'Șansă: date insuficiente':('Șansă estimată: '+(r.prob*100).toFixed(1)+'%')}</Text><Text style={styles.pickProb}>Sursă cote: {r.book}</Text></View>)}</View>):<Text style={styles.status}>API-ul nu a returnat cote pentru acest meci.</Text>}</>;}return <><Text style={styles.section}>MECIURI GĂSITE</Text><Text style={styles.note}>Apasă pe un meci pentru a vedea toate piețele și cotele returnate de API. Meciurile scanate rămân salvate local până la 12 ore după ora de start.</Text>{list.length?list.map(e=>{const teams=eventTeams(e),count=eventMarketRows(e).length;return <Pressable key={String(e.event_id)} style={styles.matchCard} onPress={()=>setSelectedEventId(String(e.event_id))}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>{teams.home} – {teams.away}</Text><Text style={styles.matchArrow}>›</Text></View><Text style={styles.pickProb}>{eventTime(e)?new Date(eventTime(e)).toLocaleString():'Data indisponibilă'} · {arr(e.markets).length} piețe · {count} cote</Text></Pressable>; }):<Text style={styles.status}>Nu există meciuri salvate. Intră în ANALIZĂ și scanează meciurile.</Text>}</>})()} {tab==='bilete'&&<><Text style={styles.section}>BILETE SALVATE</Text><Pressable style={styles.primary} onPress={verifySaved} disabled={busy}><Text style={styles.primaryText}>VERIFICĂ BILETELE SALVATE</Text></Pressable><Text style={styles.note}>Biletele și meciurile sunt păstrate pe telefon și se șterg automat la 12 ore după ultimul meci al fiecărui bilet.</Text>{savedTickets.length?savedTickets.map((t,i)=>{const st=ticketState(t);return <View key={String(t.id)+'-'+(t.createdAt||i)} style={styles.ticket}><View style={styles.ticketHead}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(st)}]}/><Text style={styles.ticketTitle}>BILET {t.id} · {dotLabel(st)}</Text></View><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View>{t.legs.map((p,j)=><View key={j} style={styles.pick}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(p.state||'pending')}]}/><Text style={styles.pickMatch}>{p.match}</Text></View><Text style={styles.pickChoice}>{p.selection} · cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>{(p.prob*100).toFixed(1)}% · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'}</Text></View>)}</View>;}):<Text style={styles.status}>Nu ai bilete salvate. Generează biletele în ANALIZĂ pentru salvare automată.</Text>}</>}
+ {tickets.length>0&&<><Text style={styles.section}>BILETE GENERATE · ȘANSE ESTIMATE</Text>{tickets.map(t=><View key={'generated-'+t.id} style={styles.ticket}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>BILET {t.id}</Text><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View><Text style={styles.ticketChance}>ȘANSĂ ESTIMATĂ BILET: {pct(ticketProbability(t),4)} (calcul orientativ, presupune selecții independente)</Text>{t.legs.map((p,j)=><View key={j} style={styles.pick}><Text style={styles.pickMatch}>{p.match}</Text><Text style={styles.pickChoice}>{p.selection} · cotă reală {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>Probabilitate de piață fără marjă: {pct(p.prob,2)} · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'} · {bookmakerName(p.book)}</Text></View>)}</View>)}</>}{lastUpdate?<Text style={styles.muted}>Ultima analiză: {lastUpdate}</Text>:null}</>}
+ {tab==='meciuri'&&(()=>{const list=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()].sort((a,b)=>new Date(eventTime(a)||0)-new Date(eventTime(b)||0));const selected=list.find(e=>String(e.event_id)===String(selectedEventId));if(selected){const teams=eventTeams(selected),rows=eventMarketRows(selected);const grouped=[...new Set(rows.map(r=>r.market))];return <><Pressable style={styles.backButton} onPress={()=>setSelectedEventId(null)}><Text style={styles.secondaryText}>← ÎNAPOI LA LISTA MECIURILOR</Text></Pressable><Text style={styles.section}>{teams.home} – {teams.away}</Text><Text style={styles.note}>{eventTime(selected)?new Date(eventTime(selected)).toLocaleString():'Data indisponibilă'} · {grouped.length} piețe · {rows.length} cote disponibile</Text>{grouped.length?grouped.map((name,i)=><View key={name+'-'+i} style={styles.ticket}><Text style={styles.ticketTitle}>{name}</Text>{rows.filter(r=>r.market===name).map((r,j)=><View key={j} style={styles.pick}><Text style={styles.pickMatch}>{r.selection}{r.line!==''?' · '+r.line:''}</Text><Text style={styles.pickChoice}>Cotă reală: {r.odd.toFixed(2)} · {r.prob===null?'Probabilitate indisponibilă (nu există toate rezultatele pieței)':('Probabilitate fără marjă: '+pct(r.prob,2))}</Text><Text style={styles.pickProb}>Sursă cote: {bookmakerName(r.book)}</Text></View>)}</View>):<Text style={styles.status}>API-ul nu a returnat cote pentru acest meci.</Text>}</>;}return <><Text style={styles.section}>MECIURI GĂSITE</Text><Text style={styles.note}>Apasă pe un meci pentru a vedea toate piețele și cotele returnate de API. Meciurile scanate rămân salvate local până la 12 ore după ora de start.</Text>{list.length?list.map(e=>{const teams=eventTeams(e),count=eventMarketRows(e).length;return <Pressable key={String(e.event_id)} style={styles.matchCard} onPress={()=>setSelectedEventId(String(e.event_id))}><View style={styles.ticketHead}><Text style={styles.ticketTitle}>{teams.home} – {teams.away}</Text><Text style={styles.matchArrow}>›</Text></View><Text style={styles.pickProb}>{eventTime(e)?new Date(eventTime(e)).toLocaleString():'Data indisponibilă'} · {arr(e.markets).length} piețe · {count} cote</Text></Pressable>; }):<Text style={styles.status}>Nu există meciuri salvate. Intră în ANALIZĂ și scanează meciurile.</Text>}</>})()} {tab==='bilete'&&<><Text style={styles.section}>BILETE SALVATE</Text><Pressable style={styles.primary} onPress={verifySaved} disabled={busy}><Text style={styles.primaryText}>VERIFICĂ BILETELE SALVATE</Text></Pressable><Text style={styles.note}>Biletele și meciurile sunt păstrate pe telefon și se șterg automat la 12 ore după ultimul meci al fiecărui bilet.</Text>{savedTickets.length?savedTickets.map((t,i)=>{const st=ticketState(t);return <View key={String(t.id)+'-'+(t.createdAt||i)} style={styles.ticket}><View style={styles.ticketHead}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(st)}]}/><Text style={styles.ticketTitle}>BILET {t.id} · {dotLabel(st)}</Text></View><Text style={styles.total}>COTĂ {Number(t.total).toFixed(2)}</Text></View>{t.legs.map((p,j)=><View key={j} style={styles.pick}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={[styles.dot,{backgroundColor:dotColor(p.state||'pending')}]}/><Text style={styles.pickMatch}>{p.match}</Text></View><Text style={styles.pickChoice}>{p.selection} · cotă {p.odd.toFixed(2)}</Text><Text style={styles.pickProb}>{pct(p.prob,2)} · {p.when?new Date(p.when).toLocaleString():'dată indisponibilă'} · {bookmakerName(p.book)}</Text></View>)}</View>;}):<Text style={styles.status}>Nu ai bilete salvate. Generează biletele în ANALIZĂ pentru salvare automată.</Text>}</>}
  {tab==='istoric'&&<><Text style={styles.section}>ISTORIC LOCAL</Text><Pressable style={styles.secondary} onPress={verifySaved}><Text style={styles.secondaryText}>VERIFICĂ BILETELE SALVATE</Text></Pressable>{history.length?history.map((h,i)=><View key={i} style={styles.ticket}><Text style={styles.ticketTitle}>{new Date(h.savedAt).toLocaleString()}</Text><Text style={styles.pickChoice}>{h.tickets.length} bilete arhivate</Text></View>):<Text style={styles.status}>Istoricul se completează automat la salvarea biletelor.</Text>}</>}
  {tab==='setari'&&<><Text style={styles.section}>CHEIE API THERUNDOWN</Text><Text style={styles.note}>Cheia este păstrată numai în memoria locală a aplicației. Nu o publica în repository sau în mesaje.</Text><TextInput value={key} onChangeText={setKey} placeholder="Introdu cheia API" placeholderTextColor="#8491a4" secureTextEntry autoCapitalize="none" style={styles.input}/><Pressable style={styles.primary} onPress={saveKey}><Text style={styles.primaryText}>SALVEAZĂ CHEIA</Text></Pressable><Text style={styles.status}>{saved?'Cheie salvată local.':'Cheia nu este încă salvată.'}</Text><Text style={styles.note}>Sursă: TheRundown API v2. Cererile de evenimente sunt limitate la 12 ID-uri de piață per solicitare și sunt separate de minimum 1,1 secunde. La HTTP 429 aplicația se oprește și nu reîncearcă automat.</Text></>}
- <Text style={styles.disclaimer}>Atenție: probabilitățile sunt estimări matematice derivate din cotele disponibile, nu garanții. Aplicația nu plasează pariuri.</Text>
+ <Text style={styles.disclaimer}>Probabilitatea selecției este estimată din cotele reale ale aceleiași piețe și aceluiași bookmaker, prin eliminarea marjei (normalizare no-vig). Dacă lipsesc rezultate opuse, probabilitatea este afișată ca indisponibilă, nu inventată. Șansa biletului este produsul probabilităților și presupune independența selecțiilor; corelațiile dintre meciuri o pot modifica. Nu reprezintă o garanție și aplicația nu plasează pariuri.</Text>
  </ScrollView></SafeAreaView>;
 }
 const styles=StyleSheet.create({
