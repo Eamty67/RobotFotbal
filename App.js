@@ -8,7 +8,7 @@ const TARGET=40;
 const MIN_ODD=1.10;
 const MAX_LEGS=30;
 const ALLOWED_GOAL_RANGES=new Set(['1-3','1-4','1-5','2-4','2-5','2-6','3-5','3-6']);
-function isAllowedGoalInterval(outcome,line,market){const m=String(market||'').toLowerCase();const text=String(outcome||'')+' '+String(line??'')+' '+m;const match=text.match(/(?:^|\\s)(\\d+)\\s*[-–]\\s*(\\d+)(?:\\s|$)/);if(!match)return true;return ALLOWED_GOAL_RANGES.has(match[1]+'-'+match[2]);}
+function isAllowedGoalInterval(outcome,line,market){const m=String(market||'').toLowerCase();const text=String(outcome||'')+' '+String(line??'')+' '+m;const match=text.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(!match)return true;return ALLOWED_GOAL_RANGES.has(match[1]+'-'+match[2]);}
 const EUROPE_TOP_LEAGUES=[
  /england.*(premier league|epl)$/,/spain.*(la liga|primera division)$/,/germany.*(bundesliga)$/,/italy.*(serie a)$/,/france.*(ligue 1)$/,
  /netherlands.*(eredivisie)$/,/portugal.*(primeira liga|liga portugal)$/,/scotland.*(premiership)$/,/turkey.*(super lig|super league)$/,
@@ -29,7 +29,7 @@ const norm=x=>String(x||'').toLowerCase();
 const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1';
 const API_MIN_INTERVAL=1300;
 let lastApiRequestAt=0;
-function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
+function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
 function pruneMatches(matches,tickets){const now=Date.now();return [...new Map(arr(matches).filter(e=>{const when=new Date(eventTime(e)||0).getTime();return Number.isFinite(when)&&when>0&&now<=when+43200000;}).map(e=>[String(e.event_id),e])).values()];}
 function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
@@ -65,7 +65,7 @@ function eventMarketRows(ev){
  return result;
 }
 function scoreInfo(e){const s=e?.score||{};const h=Number(s.score_home??s.home_score??e.score_home),a=Number(s.score_away??s.away_score??e.score_away);const st=norm(s.event_status||s.status||e.event_status||e.status||s.event_status_detail||'');return {h,a,st,final:/(final|complete|completed|ended|finished)/.test(st),void:/cancel|postpon|void/.test(st)};}
-function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams|btts/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals|range|interval/.test(m)){const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(range){const lo=Number(range[1]),hi=Number(range[2]);return sum>=lo&&sum<=hi?'won':'lost';}const x=v.match(/(over|under)\\s*(\\d+(?:[.,]\\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
+function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams|btts/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals|range|interval/.test(m)){const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(range){const lo=Number(range[1]),hi=Number(range[2]);return sum>=lo&&sum<=hi?'won':'lost';}const x=v.match(/(over|under)\s*(\d+(?:[.,]\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
 function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.includes('lost'))return 'lost';if(s.length&&s.every(x=>x==='won'||x==='void'))return s.includes('won')?'won':'void';return 'pending';}
 
 const arr=x=>Array.isArray(x)?x:[];
@@ -158,7 +158,7 @@ export default function App(){
    const retryMs=Number.isFinite(parsed)&&parsed>0?parsed*1000:3600000;
    const until=Date.now()+retryMs;
    await AsyncStorage.setItem(STORE_API_COOLDOWN,String(until));
-   let detail=body.slice(0,260).replace(/\\s+/g,' ').trim();
+   let detail=body.slice(0,260).replace(/\s+/g,' ').trim();
    throw new Error('Limită API 429. TheRundown a refuzat temporar solicitarea. Pauză: aproximativ '+Math.ceil(retryMs/60000)+' minute. '+(detail?'Detalii API: '+detail:'Aplicația a salvat perioada de pauză și nu va mai trimite cereri până expiră.'));
   }
   if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));
@@ -185,17 +185,17 @@ export default function App(){
    const limit=new Date(today);limit.setUTCDate(limit.getUTCDate()+7);
    const tasks=[];
    const toApiDate=(v)=>{
-    if(typeof v==='number'||/^\\d{10,13}$/.test(String(v))){
+    if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){
      const n=Number(v);return new Date(n<1e12?n*1000:n).toISOString().slice(0,10);
     }
-    const s=String(v||'').trim(),m=s.match(/^(\\d{4}-\\d{2}-\\d{2})/);
+    const s=String(v||'').trim(),m=s.match(/^(\d{4}-\d{2}-\d{2})/);
     return m?m[1]:'';
    };
    for(const sp of soccer){
     const sid=String(sp.sport_id??sp.id);
     let raw=dateMap?.[sid]?.dates??dateMap?.[sid]??datesResponse?.dates?.[sid]??[];
     if(!Array.isArray(raw)&&raw&&typeof raw==='object')raw=raw.dates||[];
-    const ds=arr(raw).map(toApiDate).filter(d=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d))
+    const ds=arr(raw).map(toApiDate).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))
      .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
     for(const d of [...new Set(ds)])tasks.push({sp,date:d});
    }
