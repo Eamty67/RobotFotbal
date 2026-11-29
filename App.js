@@ -49,8 +49,8 @@ function sportLabel(s){return [s.sport_name,s.name,s.label,s.description,s.leagu
 function datesForSport(response,sid){const roots=[response?.data,response?.sports,response];for(const root of roots){let node=Array.isArray(root)?root.find(x=>String(x.sport_id??x.id)===String(sid)):root?.[String(sid)];if(node===undefined||node===null)continue;const dates=node?.dates??node?.available_dates??node;if(Array.isArray(dates))return dates;}return [];}
 function extractEvents(response){if(Array.isArray(response?.events))return response.events;if(Array.isArray(response?.data))return response.data;if(Array.isArray(response?.data?.events))return response.data.events;if(Array.isArray(response?.results))return response.results;return [];}
 function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;return EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n));}
-const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
-const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','goal band','goal ranges','both teams','btts','gg','team total','first half','second half','half time','halftime','half-time','1st half','2nd half','first period','second period','over 2.5','3+','three or more','btts or','both teams to score or'];
+const BAD=['handicap','spread','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
+const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','goal band','goal bands','goal ranges','total goals range','total goal range','goals scored range','both teams','btts','gg','team total','first half','second half','half time','halftime','half-time','1st half','2nd half','first period','second period','over 2.5','3+','three or more','btts or','both teams to score or'];
 const norm=x=>String(x||'').toLowerCase();
 const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1',STORE_MANUAL_TICKETS='manual_tickets_v1';
 const API_MIN_INTERVAL=1300;
@@ -58,7 +58,9 @@ let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
 function pruneMatches(matches,tickets){const now=Date.now();return [...new Map(arr(matches).filter(e=>{const when=new Date(eventTime(e)||0).getTime();return Number.isFinite(when)&&when>0&&now<=when+43200000&&eventMarketRows(e).length>0;}).map(e=>[String(e.event_id),e])).values()];}
-function isIntervalMarket(market){return /(goal.?range|goal.?interval|goals.?range|goals.?interval|goal.?band|total.?goals.?range|exact.?goals.?range)/i.test(String(market||''));}
+function isGoalRangeOutcome(outcome,line=''){const s=String(outcome||'')+' '+String(line??'');return /(?:^|\D)([1-3])\s*[-–]\s*([3-6])(?:\D|$)/.test(s);}
+function isIntervalMarket(market,outcome='',line=''){return /(goal.?range|goal.?interval|goals.?range|goals.?interval|goal.?band|total.?goals.?range|total.?goal.?range|goals.?scored.?range|exact.?goals.?range)/i.test(String(market||''))||isGoalRangeOutcome(outcome,line);}
+function isHighOverUnder(outcome,line,market){const n=norm(String(market||'')+' '+String(outcome||''));if(!/(total|over|under|goals|team total)/.test(n))return false;const raw=String(line??'')||((String(outcome||'').match(/(?:over|under)\s*(\d+(?:[.,]\d+)?)/i)||[])[1]||'');const value=Number(String(raw).replace(',','.').match(/\d+(?:\.\d+)?/)?.[0]);return Number.isFinite(value)&&value>=6.5;}
 function marketCategory(market){const n=norm(market);if(/double chance/.test(n))return 'ȘANSE DUBLE';if(/both teams|btts|gg/.test(n))return 'AMBELE ECHIPE MARCHEAZĂ';if(/half|halftime|half-time|first period|second period|1st half|2nd half/.test(n))return 'REPRIZE';if(/total|goal|over|under|range|interval|team total/.test(n))return 'TOTALURI ȘI INTERVALE DE GOLURI';if(/moneyline|winner|1x2|match result/.test(n))return 'REZULTAT MECI';return 'ALTE PIEȚE';}
 function eventMarketStats(e){const rows=eventMarketRows(e);return {marketCount:new Set(rows.map(r=>r.market)).size,selectionCount:rows.length};}
 function expectedOutcomes(market){const n=norm(market);if(/double chance/.test(n))return 3;if(/1x2|match result|three way|3-way|moneyline|winner|half.?time result|halftime result|full.?time result|first half result|second half result/.test(n))return 3;if(/both teams|btts|gg/.test(n))return 2;if(/total|over.?under|team total|over 2\.5|3\+|three or more/.test(n))return 2;return null;}
@@ -68,12 +70,13 @@ function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home=
 function eventMarketRows(ev){
  const result=[];
  for(const m of arr(ev?.markets)){
-  const market=marketName(m),groups=new Map();
+  const market=marketName(m);if(!eligible({name:market}))continue;const groups=new Map();
   for(const p of arr(m.participants)){
    const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
    const lines=arr(p.lines).length?arr(p.lines):[p];
    for(const ln of lines){
     const line=ln.value??ln.line??p.line??p.value??m.line??'';
+    if(isHighOverUnder(outcome,line,market)||!isAllowedGoalInterval(outcome,line,market))continue;
     const prices=ln.prices??p.prices;
     let priceRows=[];
     if(Array.isArray(prices))priceRows=prices;
@@ -91,7 +94,7 @@ function eventMarketRows(ev){
   }
   for(const g of groups.values()){
    const uniqueRows=[...new Map(g.rows.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
-   const expected=expectedOutcomes(market),complete=(expected!==null&&uniqueRows.length===expected)||(isIntervalMarket(market)&&uniqueRows.length>=2);
+   const expected=expectedOutcomes(market),rangeRows=uniqueRows.filter(x=>isGoalRangeOutcome(x.outcome,g.line)),complete=(expected!==null&&uniqueRows.length===expected)||(isIntervalMarket(market,'',g.line)&&rangeRows.length>=2);
    const inv=uniqueRows.reduce((sum,x)=>sum+1/x.odd,0);
    for(const row of uniqueRows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null});
   }
@@ -122,7 +125,7 @@ function collectPicks(events){
     const lines=arr(p.lines).length?arr(p.lines):[p];
     for(const ln of lines){
      const line=ln.value??ln.line??p.line??p.value??m.line??'';
-     if(!isAllowedGoalInterval(outcome,line,mname))continue;
+     if(isHighOverUnder(outcome,line,mname)||!isAllowedGoalInterval(outcome,line,mname))continue;
      const key=String(line);if(!groups.has(key))groups.set(key,[]);
      const prices=ln.prices??p.prices;
      let priceRows=[];
@@ -142,7 +145,7 @@ function collectPicks(events){
     for(const [,same] of byBook){
      const uniqueSame=[...new Map(same.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
      const expected=expectedOutcomes(mname);
-     const complete=(expected!==null&&uniqueSame.length===expected)||(isIntervalMarket(mname)&&uniqueSame.length>=2);
+     const rangeRows=uniqueSame.filter(x=>isGoalRangeOutcome(x.outcome,x.line)),complete=(expected!==null&&uniqueSame.length===expected)||(isIntervalMarket(mname,'',same[0]?.line)&&rangeRows.length>=2);
      if(!complete)continue;
      const inv=uniqueSame.reduce((s,x)=>s+1/x.odd,0);
      for(const row of uniqueSame)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:eventTime(ev),marketId:mid,market:mname,book:row.book});
