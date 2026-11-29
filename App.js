@@ -3,25 +3,51 @@ import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndi
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BASE='https://therundown.io/api/v2';
-const BOOKS='3,19,23';
+const BOOKS='19,22,23';
 const TARGET=40;
 const MIN_ODD=1.10;
 const MAX_LEGS=30;
 const ALLOWED_GOAL_RANGES=new Set(['1-3','1-4','1-5','2-4','2-5','2-6','3-5','3-6']);
 function isAllowedGoalInterval(outcome,line,market){const m=String(market||'').toLowerCase();const text=String(outcome||'')+' '+String(line??'')+' '+m;const match=text.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(!match)return true;return ALLOWED_GOAL_RANGES.has(match[1]+'-'+match[2]);}
 const EUROPE_TOP_LEAGUES=[
- /england.*(premier league|epl)$/,/spain.*(la liga|primera division)$/,/germany.*(bundesliga)$/,/italy.*(serie a)$/,/france.*(ligue 1)$/,
- /netherlands.*(eredivisie)$/,/portugal.*(primeira liga|liga portugal)$/,/scotland.*(premiership)$/,/turkey.*(super lig|super league)$/,
- /belgium.*(pro league|jupiler pro league)$/,/austria.*(bundesliga)$/,/switzerland.*(super league)$/,/greece.*(super league)$/,
- /croatia.*(hnl|1 hnl|first league)$/,/czech.*(first league|chance liga|1 liga)$/,/poland.*(ekstraklasa)$/,/romania.*(superliga|liga i|liga 1)$/,
- /denmark.*(superliga)$/,/sweden.*(allsvenskan)$/,/norway.*(eliteserien)$/,/finland.*(veikkausliiga)$/,/ireland.*(premier division)$/,
- /ukraine.*(premier league)$/,/serbia.*(superliga)$/,/bulgaria.*(first league|parva liga)$/,/slovenia.*(prva liga)$/,
- /slovakia.*(super liga|nik[eé] liga)$/,/hungary.*(nb i|nemzeti bajnoksag i)$/,/cyprus.*(first division)$/,
- /iceland.*(besta deild|premier league)$/,/wales.*(cymru premier)$/,/northern ireland.*(premiership)$/
+ /\b(epl|english premier league)\b|england.*(premier league|epl)/,
+ /\b(la liga|laliga|esp1)\b|spain.*(la liga|primera division)/,
+ /\b(bundesliga|ger1)\b|germany.*bundesliga/,
+ /\b(serie a|ita1)\b|italy.*serie a/,
+ /\b(ligue 1|fra1)\b|france.*ligue 1/,
+ /\beredivisie\b|netherlands.*eredivisie/,
+ /\b(primeira liga|liga portugal)\b|portugal.*(primeira liga|liga portugal)/,
+ /\b(scottish premiership)\b|scotland.*premiership/,
+ /\b(super lig|super league)\b|turkey.*(super lig|super league)/,
+ /\b(jupiler pro league|pro league)\b|belgium.*(pro league|jupiler)/,
+ /\baustria.*bundesliga\b/,
+ /\bswiss super league\b|switzerland.*super league/,
+ /\b(greek super league)\b|greece.*super league/,
+ /\b(hnl|1 hnl|croatian first league)\b|croatia.*(hnl|first league)/,
+ /\b(chance liga|czech first league|1 liga)\b|czech.*(first league|chance liga)/,
+ /\bekstraklasa\b|poland.*ekstraklasa/,
+ /\b(romanian superliga|superliga|liga i)\b|romania.*(superliga|liga i|liga 1)/,
+ /\b(danish superliga)\b|denmark.*superliga/,
+ /\ballsvenskan\b|sweden.*allsvenskan/,
+ /\beliteserien\b|norway.*eliteserien/,
+ /\bveikkausliiga\b|finland.*veikkausliiga/,
+ /\b(irish premier division)\b|ireland.*premier division/,
+ /\bukrainian premier league\b|ukraine.*premier league/,
+ /\bserbian superliga\b|serbia.*superliga/,
+ /\b(parva liga|bulgarian first league)\b|bulgaria.*(first league|parva liga)/,
+ /\bprva liga\b|slovenia.*prva liga/,
+ /\b(super liga|nik[eé] liga)\b|slovakia.*(super liga|nik[eé] liga)/,
+ /\b(nb i|nemzeti bajnoksag i)\b|hungary.*(nb i|nemzeti bajnoksag i)/,
+ /\b(cyprus first division)\b|cyprus.*first division/,
+ /\b(besta deild)\b|iceland.*(besta deild|premier league)/,
+ /\bcymru premier\b|wales.*cymru premier/,
+ /\bnorthern ireland.*premiership\b/
 ];
-const EUROPE_NATIONAL_COMPETITIONS=[/uefa.*(nations league|euro|european championship|european qualifiers|euro qualification)/,/international.*(europe|uefa).*national/];
+const EUROPE_NATIONAL_COMPETITIONS=[/uefa.*(champions league|europa league|conference league|nations league|euro|european championship|european qualifiers|euro qualification)/,/\b(ucl|uel|uecl)\b/,/international.*(europe|uefa).*national/];
 const NON_EUROPE_WORDS=['mls','major league soccer','liga mx','jpn1','j league','a league','australia','k league','south korea','saudi','brasileirao','brazil','libertadores','sudamericana','concacaf','africa cup','caf','world cup','fifa club world cup'];
-function sportLabel(s){return norm(s.sport_name||s.name||s.label||s.description||s.league_name||s.competition_name||s.sport||'').replace(/[_–—]/g,' ').replace(/\s+/g,' ').trim();}
+function sportLabel(s){return [s.sport_name,s.name,s.label,s.description,s.league_name,s.competition_name,s.sport,s.abbreviation,s.short_name,s.slug].filter(Boolean).join(' ').toLowerCase().replace(/[_–—]/g,' ').replace(/\s+/g,' ').trim();}
+function datesForSport(response,sid){const roots=[response?.data,response?.sports,response];for(const root of roots){let node=Array.isArray(root)?root.find(x=>String(x.sport_id??x.id)===String(sid)):root?.[String(sid)];if(node===undefined||node===null)continue;const dates=node?.dates??node?.available_dates??node;if(Array.isArray(dates))return dates;}return [];}
+function extractEvents(response){if(Array.isArray(response?.events))return response.events;if(Array.isArray(response?.data))return response.data;if(Array.isArray(response?.data?.events))return response.data.events;if(Array.isArray(response?.results))return response.results;return [];}
 function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;return EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n));}
 const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','both teams','btts','team total','first half','second half','half time','halftime','period'];
@@ -187,7 +213,7 @@ export default function App(){
    };
    for(const sp of soccer){
     const sid=String(sp.sport_id??sp.id);
-    let raw=dateMap?.[sid]?.dates??dateMap?.[sid]??datesResponse?.dates?.[sid]??[];
+    let raw=datesForSport(datesResponse,sid);
     if(!Array.isArray(raw)&&raw&&typeof raw==='object')raw=raw.dates||[];
     const ds=arr(raw).map(toApiDate).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))
      .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
@@ -208,7 +234,7 @@ export default function App(){
     setProgress('Caut meciuri: '+sportLabel(task.sp)+' · '+task.date+' · '+(calls+1)+'/'+tasks.length+' solicitări');
     if(calls)await new Promise(r=>setTimeout(r,1100));
     const data=await request('/sports/'+sid+'/events/'+task.date+'?affiliate_ids='+BOOKS+'&main_line=true&hide_closed=true');
-    all.push(...arr(data.events||data.data));
+    all.push(...extractEvents(data));
     calls++;
     const current=new Map();for(const e of all)current.set(e.event_id||JSON.stringify(e),e);
     setEvents([...current.values()]);
