@@ -50,15 +50,16 @@ function datesForSport(response,sid){const roots=[response?.data,response?.sport
 function extractEvents(response){if(Array.isArray(response?.events))return response.events;if(Array.isArray(response?.data))return response.data;if(Array.isArray(response?.data?.events))return response.data.events;if(Array.isArray(response?.results))return response.results;return [];}
 function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;return EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n));}
 const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
-const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','both teams','btts','team total','first half','second half','half time','halftime','period'];
+const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','goal band','goal ranges','both teams','btts','gg','team total','first half','second half','half time','halftime','half-time','1st half','2nd half','first period','second period','over 2.5','3+','three or more','btts or','both teams to score or'];
 const norm=x=>String(x||'').toLowerCase();
 const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1',STORE_MANUAL_TICKETS='manual_tickets_v1';
 const API_MIN_INTERVAL=1300;
 let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
-function pruneMatches(matches,tickets){const now=Date.now();return [...new Map(arr(matches).filter(e=>{const when=new Date(eventTime(e)||0).getTime();return Number.isFinite(when)&&when>0&&now<=when+43200000;}).map(e=>[String(e.event_id),e])).values()];}
-function expectedOutcomes(market){const n=norm(market);if(/double chance/.test(n))return 3;if(/1x2|match result|three way|3-way|moneyline|winner/.test(n))return 3;if(/both teams|btts/.test(n))return 2;if(/total|over.?under|team total/.test(n))return 2;return null;}
+function pruneMatches(matches,tickets){const now=Date.now();return [...new Map(arr(matches).filter(e=>{const when=new Date(eventTime(e)||0).getTime();return Number.isFinite(when)&&when>0&&now<=when+43200000&&eventMarketRows(e).length>0;}).map(e=>[String(e.event_id),e])).values()];}
+function isIntervalMarket(market){return /(goal.?range|goal.?interval|goals.?range|goals.?interval|goal.?band|total.?goals.?range|exact.?goals.?range)/i.test(String(market||''));}
+function expectedOutcomes(market){const n=norm(market);if(/double chance/.test(n))return 3;if(/1x2|match result|three way|3-way|moneyline|winner/.test(n))return 3;if(/both teams|btts|gg/.test(n))return 2;if(/total|over.?under|team total|over 2\.5|3\+|three or more/.test(n))return 2;return null;}
 function bookmakerName(id){const names={'19':'DraftKings','22':'BetMGM','23':'FanDuel'};return names[String(id)]||('Bookmaker '+String(id||'necunoscut'));}
 function pct(p,digits=2){return Number.isFinite(Number(p))?(Number(p)*100).toFixed(digits)+'%':'indisponibilă';}
 function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
@@ -88,7 +89,7 @@ function eventMarketRows(ev){
   }
   for(const g of groups.values()){
    const uniqueRows=[...new Map(g.rows.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
-   const expected=expectedOutcomes(market),complete=expected!==null&&uniqueRows.length===expected;
+   const expected=expectedOutcomes(market),complete=(expected!==null&&uniqueRows.length===expected)||(isIntervalMarket(market)&&uniqueRows.length>=2);
    const inv=uniqueRows.reduce((sum,x)=>sum+1/x.odd,0);
    for(const row of uniqueRows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null});
   }
@@ -96,7 +97,7 @@ function eventMarketRows(ev){
  return result;
 }
 function scoreInfo(e){const s=e?.score||{};const h=Number(s.score_home??s.home_score??e.score_home),a=Number(s.score_away??s.away_score??e.score_away);const st=norm(s.event_status||s.status||e.event_status||e.status||s.event_status_detail||'');return {h,a,st,final:/(final|complete|completed|ended|finished)/.test(st),void:/cancel|postpon|void/.test(st)};}
-function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams|btts/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals|range|interval/.test(m)){const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(range){const lo=Number(range[1]),hi=Number(range[2]);return sum>=lo&&sum<=hi?'won':'lost';}const x=v.match(/(over|under)\s*(\d+(?:[.,]\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
+function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams.*or|btts.*or|gg.*or|or.*3\+|or.*over.?2\.5/.test(m+' '+v)){const yes=(q.h>0&&q.a>0)||sum>=3;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/both teams|btts|gg/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals|range|interval/.test(m)){const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(range){const lo=Number(range[1]),hi=Number(range[2]);return sum>=lo&&sum<=hi?'won':'lost';}const x=v.match(/(over|under)\s*(\d+(?:[.,]\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
 function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.includes('lost'))return 'lost';if(s.length&&s.every(x=>x==='won'||x==='void'))return s.includes('won')?'won':'void';return 'pending';}
 
 const arr=x=>Array.isArray(x)?x:[];
@@ -139,7 +140,8 @@ function collectPicks(events){
     for(const [,same] of byBook){
      const uniqueSame=[...new Map(same.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
      const expected=expectedOutcomes(mname);
-     if(expected===null||uniqueSame.length!==expected)continue;
+     const complete=(expected!==null&&uniqueSame.length===expected)||(isIntervalMarket(mname)&&uniqueSame.length>=2);
+     if(!complete)continue;
      const inv=uniqueSame.reduce((s,x)=>s+1/x.odd,0);
      for(const row of uniqueSame)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:eventTime(ev),marketId:mid,market:mname,book:row.book});
     }
@@ -243,20 +245,22 @@ export default function App(){
     const sid=task.sp.sport_id??task.sp.id;
     setProgress('Caut meciuri: '+sportLabel(task.sp)+' · '+task.date+' · '+(calls+1)+'/'+tasks.length+' solicitări');
     if(calls)await new Promise(r=>setTimeout(r,1100));
-    const data=await request('/sports/'+sid+'/events/'+task.date+'?affiliate_ids='+BOOKS+'&main_line=true&hide_closed=true');
+    const data=await request('/sports/'+sid+'/events/'+task.date+'?affiliate_ids='+BOOKS+'&hide_closed=true');
     all.push(...extractEvents(data));
     calls++;
     const current=new Map();for(const e of all)current.set(e.event_id||JSON.stringify(e),e);
-    setEvents([...current.values()]);
+    setEvents([...current.values()].filter(e=>eventMarketRows(e).length>0));
    }
    const unique=new Map();for(const e of all)unique.set(e.event_id||JSON.stringify(e),e);
    const ev=[...unique.values()];
    const picks=collectPicks(ev);
-   const cached=ev.map(e=>({...e,event_date:eventTime(e)}));
+   const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
+   const cached=withOdds.map(e=>({...e,event_date:eventTime(e)}));
    const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id),e])).values()];
    const keptMatches=pruneMatches(merged,savedTickets);setSavedMatches(keptMatches);await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));
    setTickets([]);setLastUpdate(new Date().toLocaleString());setProgress('');
-   const message='Scanare terminată: '+soccer.length+' competiții europene principale · '+calls+' solicitări · '+ev.length+' meciuri · '+picks.length+' selecții eligibile analizate. Apasă GENERARE MANUALĂ pentru bilete.';
+   setEvents(withOdds);
+   const message='Scanare terminată: '+soccer.length+' competiții europene principale · '+calls+' solicitări · '+withOdds.length+' meciuri cu piețe și cote · '+(ev.length-withOdds.length)+' meciuri fără piețe/cote ignorate · '+picks.length+' selecții eligibile analizate. Apasă GENERARE MANUALĂ pentru bilete.';
    setStatus(message);
   }catch(e){setProgress('');setStatus(e.message);}
   finally{setBusy(false);}
