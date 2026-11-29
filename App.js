@@ -22,7 +22,7 @@ const EUROPE_TOP_LEAGUES=[
 const EUROPE_NATIONAL_COMPETITIONS=[/uefa.*(nations league|euro|european championship|european qualifiers|euro qualification)/,/international.*(europe|uefa).*national/];
 const NON_EUROPE_WORDS=['mls','major league soccer','liga mx','jpn1','j league','a league','australia','k league','south korea','saudi','brasileirao','brazil','libertadores','sudamericana','concacaf','africa cup','caf','world cup','fifa club world cup'];
 function sportLabel(s){return norm(s.sport_name||s.name||s.label||s.description||s.league_name||s.competition_name||s.sport||'').replace(/[_–—]/g,' ').replace(/\s+/g,' ').trim();}
-function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;if(!/(soccer|football)/.test(n))return false;return EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n));}
+function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;return EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n));}
 const BAD=['handicap','spread','asian','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','both teams','btts','team total','first half','second half','half time','halftime','period'];
 const norm=x=>String(x||'').toLowerCase();
