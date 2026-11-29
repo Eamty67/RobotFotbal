@@ -116,23 +116,17 @@ function collectPicks(events){
  return out;
 }
 function buildTickets(picks){
- const ranked=[...picks]
-  .filter(p=>p.odd>=MIN_ODD&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null)
-  .sort((a,b)=>b.prob-a.prob||a.odd-b.odd);
+ const valid=[...picks].filter(p=>p.odd>=MIN_ODD&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null);
+ const byProbability=[...valid].sort((a,b)=>b.prob-a.prob||a.odd-b.odd);
+ const byEfficiency=[...valid].sort((a,b)=>(-Math.log(a.prob)/Math.log(a.odd))-(-Math.log(b.prob)/Math.log(b.odd))||b.prob-a.prob);
  const tickets=[],appearances=new Map();
  for(let t=0;t<6;t++){
-  const chosen=[],usedInTicket=new Set();let total=1;
-  for(const p of ranked){
-   if(chosen.length>=MAX_LEGS||total>=TARGET)break;
-   const id=String(p.eventId);
-   if(usedInTicket.has(id)||(appearances.get(id)||0)>=2)continue;
-   chosen.push(p);usedInTicket.add(id);total*=p.odd;
-  }
-  if(chosen.length&&total>=TARGET){
-   for(const id of usedInTicket)appearances.set(id,(appearances.get(id)||0)+1);
-   const chance=chosen.reduce((v,p)=>v*p.prob,1);
-   tickets.push({id:t+1,legs:chosen,total,chance});
-  }else if(chosen.length)break;
+  const build=(ranked)=>{const chosen=[],used=new Set();let total=1;for(const p of ranked){if(chosen.length>=MAX_LEGS||total>=TARGET)break;const id=String(p.eventId);if(used.has(id)||(appearances.get(id)||0)>=2)continue;chosen.push(p);used.add(id);total*=p.odd;}return total>=TARGET?{chosen,used,total}:null;};
+  const result=build(byProbability)||build(byEfficiency);
+  if(!result)break;
+  for(const id of result.used)appearances.set(id,(appearances.get(id)||0)+1);
+  const chance=result.chosen.reduce((v,p)=>v*p.prob,1);
+  tickets.push({id:t+1,legs:result.chosen,total:result.total,chance});
  }
  return tickets;
 }
