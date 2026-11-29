@@ -58,6 +58,7 @@ let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
 function pruneMatches(matches,tickets){const now=Date.now();return [...new Map(arr(matches).filter(e=>{const when=new Date(eventTime(e)||0).getTime();return Number.isFinite(when)&&when>0&&now<=when+43200000;}).map(e=>[String(e.event_id),e])).values()];}
+function expectedOutcomes(market){const n=norm(market);if(/double chance/.test(n))return 3;if(/1x2|match result|three way|3-way|moneyline|winner/.test(n))return 3;if(/both teams|btts/.test(n))return 2;if(/total|over.?under|team total/.test(n))return 2;return null;}
 function bookmakerName(id){const names={'19':'DraftKings','22':'BetMGM','23':'FanDuel'};return names[String(id)]||('Bookmaker '+String(id||'necunoscut'));}
 function pct(p,digits=2){return Number.isFinite(Number(p))?(Number(p)*100).toFixed(digits)+'%':'indisponibilă';}
 function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
@@ -87,8 +88,9 @@ function eventMarketRows(ev){
   }
   for(const g of groups.values()){
    const uniqueRows=[...new Map(g.rows.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
+   const expected=expectedOutcomes(market),complete=expected!==null&&uniqueRows.length===expected;
    const inv=uniqueRows.reduce((sum,x)=>sum+1/x.odd,0);
-   for(const row of uniqueRows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:uniqueRows.length>1?(1/row.odd)/inv:null});
+   for(const row of uniqueRows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null});
   }
  }
  return result;
@@ -135,9 +137,11 @@ function collectPicks(events){
     const byBook=new Map();
     for(const row of rows){const k=String(row.book??'unknown');if(!byBook.has(k))byBook.set(k,[]);byBook.get(k).push(row);}
     for(const [,same] of byBook){
-     if(same.length<2)continue;
-     const inv=same.reduce((s,x)=>s+1/x.odd,0);
-     for(const row of same)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:eventTime(ev),marketId:mid,market:mname,book:row.book});
+     const uniqueSame=[...new Map(same.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
+     const expected=expectedOutcomes(mname);
+     if(expected===null||uniqueSame.length!==expected)continue;
+     const inv=uniqueSame.reduce((s,x)=>s+1/x.odd,0);
+     for(const row of uniqueSame)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:eventTime(ev),marketId:mid,market:mname,book:row.book});
     }
    }
   }
