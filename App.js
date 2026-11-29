@@ -7,6 +7,8 @@ const BOOKS='3,19,23';
 const TARGET=40;
 const MIN_ODD=1.10;
 const MAX_LEGS=30;
+const ALLOWED_GOAL_RANGES=new Set(['1-3','1-4','1-5','2-4','2-5','2-6','3-5','3-6']);
+function isAllowedGoalInterval(outcome,line,market){const m=String(market||'').toLowerCase();const text=String(outcome||'')+' '+String(line??'')+' '+m;const match=text.match(/(?:^|\\s)(\\d+)\\s*[-–]\\s*(\\d+)(?:\\s|$)/);if(!match)return true;return ALLOWED_GOAL_RANGES.has(match[1]+'-'+match[2]);}
 const EUROPE_TOP_LEAGUES=[
  /england.*(premier league|epl)$/,/spain.*(la liga|primera division)$/,/germany.*(bundesliga)$/,/italy.*(serie a)$/,/france.*(ligue 1)$/,
  /netherlands.*(eredivisie)$/,/portugal.*(primeira liga|liga portugal)$/,/scotland.*(premiership)$/,/turkey.*(super lig|super league)$/,
@@ -85,8 +87,9 @@ function collectPicks(events){
     const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
     const lines=arr(p.lines).length?arr(p.lines):[p];
     for(const ln of lines){
-     const line=ln.value??ln.line??p.line??p.value??m.line??'',key=String(line);
-     if(!groups.has(key))groups.set(key,[]);
+     const line=ln.value??ln.line??p.line??p.value??m.line??'';
+     if(!isAllowedGoalInterval(outcome,line,mname))continue;
+     const key=String(line);if(!groups.has(key))groups.set(key,[]);
      const prices=ln.prices??p.prices;
      let priceRows=[];
      if(Array.isArray(prices))priceRows=prices;
