@@ -14,6 +14,11 @@ CONFIG_FILE = os.path.join(BASE_DIR, "robot_fotbal_config.json")
 TICKETS_FILE = os.path.join(BASE_DIR, "robot_fotbal_bilete_salvate.json")
 CACHE_FILE = os.path.join(BASE_DIR, "robot_fotbal_cache.json")
 API_INTERVAL = 1.15
+MARKET_BATCH_SIZE = 12  # TheRundown accepts at most 12 market IDs per request.
+NUMAR_BILETE = 6
+COTA_MINIMA_BILET = 40.0
+COTA_MINIMA_SELECTIE = 1.10
+COTA_MAXIMA_SELECTIE = 1.50
 _last_call = 0.0
 _api_blocked_until = 0.0
 _api_block_reason = ""
@@ -352,7 +357,10 @@ def market_is_forbidden(market_name):
     forbidden = (
         "handicap", "spread", "asian handicap", "european handicap",
         "correct score", "correct-score", "exact score", "scorecast",
-        "winning margin", "alternate spread"
+        "winning margin", "alternate spread", "player prop", "player points",
+        "player rebounds", "player assists", "shots on target", "goalscorer",
+        "anytime scorer", "first goalscorer", "last goalscorer", "corner",
+        "corners", "booking points", "yellow cards", "red cards", "futures"
     )
     return any(term in name for term in forbidden)
 
@@ -483,40 +491,87 @@ def fetch_picks(key, log, force=False):
             market_ids = []
             log("Catalog piețe {} {} indisponibil: {}. Încerc toate piețele returnate implicit de eveniment.".format(
                 sports[sid], day, str(market_error)[:140]))
-        market_signature = ",".join(map(str, market_ids)) if market_ids else "implicit"
-        cache_key = "events:{}:{}:markets{}:books{}".format(
-            sid, day, market_signature, "-".join(AFFILIATE_IDS))
-        def loader(sid=sid, day=day, market_ids=market_ids):
-            params = {
-                "affiliate_ids": ",".join(AFFILIATE_IDS),
-                "main_line": "false", "hide_closed": "true"
-            }
-            if market_ids:
-                params["market_ids"] = ",".join(map(str, market_ids))
-            url = "{}/sports/{}/events/{}?{}".format(
-                API, sid, day, urllib.parse.urlencode(params))
-            payload, _ = api_json(url, key)
-            if not isinstance(payload, dict):
-                raise RuntimeError("Răspuns evenimente invalid.")
-            return payload.get("events") or []
-        try:
-            if force:
-                cache.setdefault("snapshots", {}).pop(cache_key, None)
-            events, hit = cached_call(cache, cache_key, 900, loader)
-            if hit:
-                cached_count += 1
-            log("{} {}: {} evenimente{}.".format(
-                sports[sid], day, len(events), " (cache)" if hit else " (API)"))
-            for event in events:
-                if not isinstance(event, dict):
-                    continue
-                event_picks = extract_event_picks(event, sid, sports[sid], books, start_limit, end_limit)
-                if event_picks:
-                    event_count.add(str(event.get("event_id") or event.get("id")))
-                    picks.extend(event_picks)
-        except Exception as exc:
-            failed.append("{} {}: {}".format(sports.get(sid, sid), day, str(exc)[:180]))
-            log("Eroare {} {}: {}".format(sports.get(sid, sid), day, str(exc)[:180]))
+        # API-ul acceptă maximum 12 market_ids per cerere. Cerem toate piețele
+        # disponibile în loturi și reunim piețele fiecărui eveniment înainte de analiză.
+        market_batches = ([market_ids[i:i + MARKET_BATCH_SIZE]
+                           for i in range(0, len(market_ids), MARKET_BATCH_SIZE)]
+                          if market_ids else [[]])
+        merged_events = {}
+        batch_errors = []
+        for batch_no, market_batch in enumerate(market_batches, 1):
+            market_signature = ",".join(map(str, market_batch)) if market_batch else "implicit"
+            cache_key = "events:{}:{}:markets{}:books{}".format(
+                sid, day, market_signature, "-".join(AFFILIATE_IDS))
+
+            def loader(sid=sid, day=day, market_batch=market_batch):
+                params = {
+                    "affiliate_ids": ",".join(AFFILIATE_IDS),
+                    "main_line": "false", "hide_closed": "true"
+                }
+                if market_batch:
+                    params["market_ids"] = ",".join(map(str, market_batch))
+                url = "{}/sports/{}/events/{}?{}".format(
+                    API, sid, day, urllib.parse.urlencode(params))
+                payload, _ = api_json(url, key)
+                if not isinstance(payload, dict):
+                    raise RuntimeError("Răspuns evenimente invalid.")
+                return payload.get("events") or []
+
+            try:
+                if force:
+                    cache.setdefault("snapshots", {}).pop(cache_key, None)
+                batch_events, hit = cached_call(cache, cache_key, 900, loader)
+                if hit:
+                    cached_count += 1
+                for event in batch_events:
+                    if not isinstance(event, dict):
+                        continue
+                    eid = str(event.get("event_id") or event.get("id") or "")
+                    if not eid:
+                        continue
+                    if eid not in merged_events:
+                        merged = dict(event)
+                        merged["markets"] = []
+                        merged_events[eid] = merged
+                    target = merged_events[eid]
+                    known = {
+                        (str(m.get("market_id", "")), str(m.get("period", "")),
+                         str(m.get("name") or m.get("market_name") or ""))
+                        for m in target.get("markets", []) if isinstance(m, dict)
+                    }
+                    for market in event.get("markets") or []:
+                        if not isinstance(market, dict):
+                            continue
+                        market_key = (
+                            str(market.get("market_id", "")),
+                            str(market.get("period", "")),
+                            str(market.get("name") or market.get("market_name") or "")
+                        )
+                        if market_key not in known:
+                            target["markets"].append(market)
+                            known.add(market_key)
+                log("{} {}: lot piețe {}/{} | evenimente primite: {}{}.".format(
+                    sports[sid], day, batch_no, len(market_batches), len(batch_events),
+                    " (cache)" if hit else " (API)"))
+            except Exception as exc:
+                message = "{} {} lot {}/{}: {}".format(
+                    sports.get(sid, sid), day, batch_no, len(market_batches), str(exc)[:160])
+                batch_errors.append(message)
+                failed.append(message)
+                log("Eroare " + message)
+                # After HTTP 429 the API client blocks further requests; do not retry.
+                if time.monotonic() < _api_blocked_until:
+                    break
+
+        log("{} {}: {} evenimente reunite din {} loturi de piețe.".format(
+            sports[sid], day, len(merged_events), len(market_batches)))
+        for event in merged_events.values():
+            event_picks = extract_event_picks(event, sid, sports[sid], books, start_limit, end_limit)
+            if event_picks:
+                event_count.add(str(event.get("event_id") or event.get("id")))
+                picks.extend(event_picks)
+        if batch_errors and not merged_events:
+            log("Nu s-a putut încărca niciun lot pentru {} {}.".format(sports[sid], day))
     save_cache(cache)
     # O singură selecție pe aceeași combinație eveniment/piață/linie/rezultat.
     unique = {}
@@ -695,7 +750,7 @@ def search_ticket(pool, low, high, min_legs=1, max_legs=None, used=None, beam_wi
 
 def build_target_ticket(picks, used, low, high, min_legs=1, max_legs=None):
     """Fast greedy builder: highest real probability first, odds constrained to 1.10–1.50."""
-    pool = candidate_pool(picks, used, 1.10, 1.50)
+    pool = candidate_pool(picks, used, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE)
     max_legs = min(30, max_legs if max_legs is not None else 30, len(pool))
     if not pool or max_legs < min_legs:
         return []
@@ -922,6 +977,7 @@ class RobotAndroid(App):
         self.add_btn(actions,"GENEREAZĂ 4 BILETE ROBOT",self.generate,C["purple"])
         self.add_btn(actions,"2 BILETE MANUALE",self.manual_menu,C["orange"])
         self.add_btn(actions,"ISTORIC BILETE",self.history,C["gray"])
+        self.add_btn(actions,"ȘTERGE BILETE",self.delete_tickets,C["red"])
         self.add_btn(actions,"VERIFICĂ REZULTATE",self.verify_tickets,C["cyan"])
         self.add_btn(actions,"TEST TELEGRAM",self.test_telegram,C["blue"])
         root.add_widget(actions)
@@ -1123,55 +1179,53 @@ class RobotAndroid(App):
             return
         used = {}
         generated = []
-
-        # Bilet 1: minimum 50, maximum 30 meciuri.
-        ticket1 = build_safe_minimum_ticket(self.picks, used, 50.00, 1.10, 1.50)
-        generated.append(("BILET ROBOT 1 - COTĂ MINIMĂ 50", ticket1,
-                          "Cota totală minimum 50; selecții 1.10–1.50; maximum 30 meciuri."))
-
-        # Bilet 2: strict între 50 și 100.
-        ticket2 = build_target_ticket(self.picks, used, 50.00, 100.00, 1, 30)
-        generated.append(("BILET ROBOT 2 - COTĂ 50–100", ticket2,
-                          "Cota totală între 50 și 100; selecții 1.10–1.50; maximum 30 meciuri."))
-
-        # Biletele 3 și 4: optimizate de robot, fiecare cu minimum 40.
-        ticket3 = build_target_ticket(self.picks, used, 40.00, 100000.00, 1, 30)
-        generated.append(("BILET ROBOT 3 - ALEGEREA ROBOTULUI", ticket3,
-                          "Alegerea robotului după probabilitatea cumulată; cotă minimum 40; maximum 30 meciuri."))
-        ticket4 = build_target_ticket(self.picks, used, 40.00, 100000.00, 1, 30)
-        generated.append(("BILET ROBOT 4 - ALEGEREA ROBOTULUI", ticket4,
-                          "Alegerea robotului după probabilitatea cumulată; cotă minimum 40; maximum 30 meciuri."))
+        for number in range(1, NUMAR_BILETE + 1):
+            ticket = build_target_ticket(
+                self.picks, used, COTA_MINIMA_BILET, 100000.0, 1, 30)
+            generated.append((
+                "BILET ROBOT {}".format(number),
+                ticket,
+                "Cotă totală minimum {:.2f}; cote individuale {:.2f}–{:.2f}; maximum 30 meciuri; maximum 3 apariții/meci în toate biletele.".format(
+                    COTA_MINIMA_BILET, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE)
+            ))
 
         saved, report = [], []
         for name, ticket, note in generated:
             odds, prob = ticket_stats(ticket)
             report.append("[b][color=#55d6ff]{}[/color][/b]\nSelecții: {} | Cotă totală: {:.2f} | Probabilitate cumulată estimată: {:.8f}%\n[color=#ffd43b]{}[/color]".format(
                 name, len(ticket), odds, prob * 100, note))
-            report.append("[color=#b7c7df]Cotele individuale sunt limitate la 1.10–1.50. Probabilitățile sunt estimări fără marjă, nu garanții.[/color]")
+            report.append("[color=#b7c7df]Selecțiile sunt alese după probabilitatea reală fără marjă, în intervalul de cote 1.10–1.50. Probabilitățile nu sunt garanții.[/color]")
             if not ticket:
-                report.append("[color=#ef4444]NEGENERAT: nu există suficiente selecții reale eligibile. Robotul nu completează cu cote mai mari sau piețe inventate.[/color]")
+                report.append("[color=#ef4444]NEGENERAT: nu există suficiente selecții reale eligibile pentru atingerea cotei minime. Nu se inventează meciuri sau cote.[/color]")
             for i, pick in enumerate(ticket, 1):
                 dt = parse_dt(pick.get("start"))
                 when = dt.astimezone().strftime("%d.%m %H:%M") if dt else ""
                 fair = float(pick.get("fair_probability", pick.get("p", 0)) or 0)
                 report.append("[b]{}. {} - {}[/b]".format(i, pick.get("home"), pick.get("away")))
                 report.append("   {}: {} | Cotă: {:.2f} | Șansă estimată: {:.1f}%".format(
-                    pick.get("market"), pick.get("outcome"), float(pick.get("odds", 0)), fair * 100))
+                    pick.get("market"), pick.get("outcome"),
+                    float(pick.get("odds", 0)), fair * 100))
                 report.append("   Casa: {} | {}".format(pick.get("bookmaker", "-"), when))
             report.append("")
             if ticket:
-                saved.append({"name": name, "type": "robot", "created_at": datetime.now(timezone.utc).isoformat(),
-                              "note": note, "picks": [dict(pick, status="pending") for pick in ticket]})
+                saved.append({
+                    "name": name, "type": "robot",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "note": note,
+                    "picks": [dict(pick, status="pending") for pick in ticket]
+                })
 
         db = load_tickets()
         db.setdefault("tickets", []).extend(saved)
         save_tickets(db)
         self.update_dashboard()
         text = "\n".join(report)
-        self.popup("REZULTAT GENERARE - 4 BILETE ROBOT", text)
+        self.popup("REZULTAT GENERARE - 6 BILETE ROBOT", text)
         made = sum(bool(item[1]) for item in generated)
-        self.log("Bilete robot generate și salvate automat: {}/4. Selecții 1.10–1.50; maximum 30 meciuri.".format(made))
-        if self.cfg.get("telegram_token") and self.cfg.get("telegram_chat_id"):
+        self.log("Bilete robot generate și salvate automat: {}/{}. Cotă minimă {:.2f}; cote individuale {:.2f}–{:.2f}; maximum 30 meciuri.".format(
+            made, NUMAR_BILETE, COTA_MINIMA_BILET,
+            COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE))
+        if self.cfg.get("telegram_token") and self.cfg.get("telegram_chat_id") and saved:
             threading.Thread(target=self.telegram_worker, args=(text,), daemon=True).start()
 
     def manual_menu(self):
@@ -1336,6 +1390,41 @@ class RobotAndroid(App):
         finally:
             self.busy = False
             Clock.schedule_once(lambda *_: self.update_dashboard(), 0)
+
+    def delete_tickets(self):
+        current = load_tickets().get("tickets", [])
+        if not current:
+            self.popup("ȘTERGERE BILETE", "Nu există bilete salvate.")
+            return
+
+        box = BoxLayout(orientation="vertical", spacing=dp(8), padding=dp(10))
+        box.add_widget(Label(
+            text="Vrei să ștergi toate cele {} bilete salvate?\nAcțiunea nu poate fi anulată.".format(len(current)),
+            size_hint_y=None, height=dp(76), halign="center", valign="middle"))
+        row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
+        confirm = Button(text="ȘTERGE TOATE", background_normal="",
+                         background_color=get_color_from_hex(C["red"]))
+        cancel = Button(text="ANULEAZĂ", background_normal="",
+                        background_color=get_color_from_hex(C["gray"]))
+        row.add_widget(confirm)
+        row.add_widget(cancel)
+        box.add_widget(row)
+        pop = Popup(title="CONFIRMĂ ȘTERGEREA", content=box,
+                    size_hint=(.92, .34), auto_dismiss=False)
+
+        def do_delete(*_):
+            try:
+                save_tickets({"tickets": []})
+                pop.dismiss()
+                self.update_dashboard()
+                self.set_status("Toate biletele au fost șterse. Robotul poate genera din nou.")
+                self.log("Biletele salvate au fost șterse local. Selecțiile și analiza API au rămas disponibile.")
+            except Exception as exc:
+                self.popup("EROARE ȘTERGERE", str(exc))
+
+        confirm.bind(on_release=do_delete)
+        cancel.bind(on_release=pop.dismiss)
+        pop.open()
 
     def history(self):
         tickets=load_tickets().get("tickets",[])
