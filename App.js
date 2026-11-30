@@ -120,7 +120,7 @@ function collectPicks(events){
   const away=teams.find(t=>t.is_away===true)?.name||teams.find(t=>t.is_home===false)?.name||ev.away_team||ev.away||'Oaspeți';
   for(const m of arr(ev.markets)){
    const mid=m.market_id??m.id,mname=marketName(m);
-   if(!eligible({name:mname}))continue;
+   if(!eligible({name:mname})||isIntervalMarket(mname))continue;
    const groups=new Map();
    for(const p of arr(m.participants)){
     const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
@@ -147,7 +147,7 @@ function collectPicks(events){
     for(const [,same] of byBook){
      const uniqueSame=[...new Map(same.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
      const expected=expectedOutcomes(mname);
-     const rangeRows=uniqueSame.filter(x=>isGoalRangeOutcome(x.outcome,x.line)),complete=(expected!==null&&uniqueSame.length===expected)||(isIntervalMarket(mname,'',same[0]?.line)&&rangeRows.length>=2);
+     const complete=expected!==null&&uniqueSame.length===expected&&!isIntervalMarket(mname,'',same[0]?.line);
      if(!complete)continue;
      const inv=uniqueSame.reduce((s,x)=>s+1/x.odd,0);
      for(const row of uniqueSame)out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob:(1/row.odd)/inv,when:eventTime(ev),marketId:mid,market:mname,book:row.book});
