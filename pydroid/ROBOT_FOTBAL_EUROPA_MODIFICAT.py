@@ -28,7 +28,7 @@ MARKET_IDS = ()  # gol: solicită toate piețele disponibile în răspunsul API
 BOOKMAKERS = {"19": "DraftKings", "22": "BetMGM", "23": "FanDuel"}
 AFFILIATE_IDS = tuple(BOOKMAKERS)
 # ID-uri europene cunoscute TheRundown; orice ID trebuie să existe și în catalog.
-KNOWN_EUROPE_IDS = {11, 12, 13, 14, 15, 16, 33}
+KNOWN_EUROPE_IDS = {11, 12, 13, 14, 15, 16, 17}
 EURO_TERMS = (
     "premier league", "epl", "championship", "fa cup", "efl cup", "carabao",
     "la liga", "laliga", "segunda", "copa del rey", "bundesliga", "dfb pokal",
@@ -381,7 +381,7 @@ def extract_event_picks(event, sport_id, sport_name, books, start_limit, end_lim
         mid = str(market.get("market_id", ""))
         mname = str(market.get("name") or market.get("market_name") or
                     market.get("description") or "Piață {}".format(mid)).strip()
-        if market_is_forbidden(mname):
+        if mid == "2" or market_is_forbidden(mname):
             continue
         # Sunt păstrate piețele returnate efectiv de API. Nu inventăm ID-uri,
         # tipuri de piețe sau cote. Liniile și intervalele vin din participanți.
@@ -1202,10 +1202,8 @@ class RobotAndroid(App):
                 when = dt.astimezone().strftime("%d.%m %H:%M") if dt else ""
                 fair = float(pick.get("fair_probability", pick.get("p", 0)) or 0)
                 report.append("[b]{}. {} - {}[/b]".format(i, pick.get("home"), pick.get("away")))
-                report.append("   {}: {} | Cotă: {:.2f} | Șansă estimată: {:.1f}%".format(
-                    pick.get("market"), pick.get("outcome"),
-                    float(pick.get("odds", 0)), fair * 100))
-                report.append("   Casa: {} | {}".format(pick.get("bookmaker", "-"), when))
+                report.append("   {} | Cotă: {:.2f} | Șansă estimată: {:.1f}% | {}".format(
+                    pick.get("outcome"), float(pick.get("odds", 0)), fair * 100, when))
             report.append("")
             if ticket:
                 saved.append({
