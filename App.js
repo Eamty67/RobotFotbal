@@ -90,7 +90,9 @@ function eventMarketRows(ev){
     else priceRows=[ln.price!==undefined?ln:p];
     for(const pr of priceRows){
      const odd=dec(pr.price??pr.odds??pr.decimal_odds);
-     if(!odd)continue;
+     // Afișează și permite selectarea numai cotelor din intervalul cerut.
+     // Elimină liniile Over/Under extreme (6.5 și mai mult).
+     if(!odd||odd<MIN_ODD||odd>MAX_ODD||isHighOverUnder(outcome,line,market))continue;
      const book=String(pr.affiliate_id??pr.affiliate??pr.bookmaker_id??'necunoscut');
      const key=period+'|'+String(line)+'|'+book;
      if(!groups.has(key))groups.set(key,{line,period,book,rows:[]});
@@ -144,7 +146,8 @@ function collectPicks(events){
      else priceRows=[ln.price!==undefined?ln:p];
      for(const pr of priceRows){
       const odd=dec(pr.price??pr.odds??pr.decimal_odds);
-      if(!odd||odd<MIN_ODD||odd>MAX_ODD)continue;
+      // Aceleași filtre sunt aplicate analizei automate și listei de meciuri.
+      if(!odd||odd<MIN_ODD||odd>MAX_ODD||isHighOverUnder(outcome,line,mname))continue;
       groups.get(key).push({outcome,line,odd,book:pr.affiliate_id??pr.affiliate??pr.bookmaker_id});
      }
     }
