@@ -49,8 +49,28 @@ const EUROPE_NATIONAL_COMPETITIONS=[/uefa.*(champions league|europa league|confe
 const NON_EUROPE_WORDS=['mls','major league soccer','liga mx','jpn1','j league','a league','australia','k league','south korea','saudi','brasileirao','brazil','libertadores','sudamericana','concacaf','africa cup','caf','world cup','fifa club world cup'];
 function sportLabel(s){return [s.sport_name,s.name,s.label,s.description,s.league_name,s.competition_name,s.sport,s.abbreviation,s.short_name,s.slug].filter(Boolean).join(' ').toLowerCase().replace(/[_–—]/g,' ').replace(/\s+/g,' ').trim();}
 function datesForSport(response,sid){const roots=[response?.data,response?.sports,response];for(const root of roots){let node=Array.isArray(root)?root.find(x=>String(x.sport_id??x.id)===String(sid)):root?.[String(sid)];if(node===undefined||node===null)continue;const dates=node?.dates??node?.available_dates??node;if(Array.isArray(dates))return dates;}return [];}
-function extractEvents(response){if(Array.isArray(response?.events))return response.events;if(Array.isArray(response?.data))return response.data;if(Array.isArray(response?.data?.events))return response.data.events;if(Array.isArray(response?.results))return response.results;return [];}
-function isEuropeFootballSport(s){const n=sportLabel(s);if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;return EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n));}
+function extractEvents(response){
+ const seen=new Set(),out=[];
+ const visit=(node,depth=0)=>{
+  if(!node||depth>5)return;
+  if(Array.isArray(node)){for(const x of node)visit(x,depth+1);return;}
+  if(typeof node!=='object')return;
+  const looksLikeEvent=(node.event_id!==undefined||node.id!==undefined)&&(node.teams||node.home_team||node.away_team||node.event_date||node.start_time);
+  if(looksLikeEvent){const id=String(node.event_id??node.id);if(!seen.has(id)){seen.add(id);out.push(node);}return;}
+  for(const k of ['events','data','results','response','items','matches'])if(node[k]!==undefined)visit(node[k],depth+1);
+ };
+ visit(response);
+ return out;
+}
+const EUROPE_COUNTRIES=['england','scotland','wales','northern ireland','ireland','france','spain','germany','italy','portugal','netherlands','belgium','turkey','austria','switzerland','greece','croatia','czech','poland','denmark','sweden','norway','finland','ukraine','serbia','bulgaria','slovenia','slovakia','hungary','romania','cyprus','iceland','luxembourg','malta','estonia','latvia','lithuania','bosnia','herzegovina','montenegro','albania','north macedonia','kosovo','moldova','georgia','armenia','azerbaijan','faroe'];
+function isEuropeFootballSport(s){
+ const n=sportLabel(s);
+ if(!n||NON_EUROPE_WORDS.some(w=>n.includes(w)))return false;
+ if(EUROPE_TOP_LEAGUES.some(rx=>rx.test(n))||EUROPE_NATIONAL_COMPETITIONS.some(rx=>rx.test(n)))return true;
+ const soccer=/(soccer|football|futbol)/i.test(n);
+ const country=EUROPE_COUNTRIES.some(x=>new RegExp('(^|[^a-z])'+x.replace(/ /g,'\\s+')+'([^a-z]|$)','i').test(n));
+ return soccer&&country;
+}
 const BAD=['handicap','spread','correct score','exact score','player prop','goalscorer','shots','assists','corners','cards','booking','futures','outright'];
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','goal band','goal bands','goal ranges','total goals range','total goal range','goals scored range','both teams','btts','gg','team total','first half','second half','half time','halftime','half-time','1st half','2nd half','first period','second period','over 2.5','3+','three or more','btts or','both teams to score or'];
 const norm=x=>String(x||'').toLowerCase();
@@ -295,8 +315,11 @@ export default function App(){
     for(const sp of soccer){
      const sid=String(sp.sport_id??sp.id);
      const raw=datesForSport(datesResponse,sid);
-     const ds=arr(raw).map(toApiDate).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))
+     let ds=arr(raw).map(toApiDate).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))
       .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
+     // Unele sporturi lipsesc din răspunsul /sports/dates. Nu abandonăm acele ligi:
+     // verificăm explicit fiecare zi din fereastra de 7 zile.
+     if(!ds.length){ds=[];for(let offset=0;offset<=7;offset++){const d=new Date(today);d.setUTCDate(d.getUTCDate()+offset);ds.push(d.toISOString().slice(0,10));}}
      for(const d of [...new Set(ds)])tasks.push({sp,date:d});
     }
     if(!tasks.length){
@@ -315,7 +338,7 @@ export default function App(){
      let availableIds=[];
      try{
       const catalog=await request('/sports/'+sid+'/markets/'+task.date);
-      const defs=arr(catalog?.markets||catalog?.market_definitions||catalog?.data||catalog);
+      const defs=arr(catalog?.markets||catalog?.market_definitions||catalog?.data?.markets||catalog?.data?.market_definitions||catalog?.data||catalog);
       availableIds=[...new Set(defs.map(m=>String(m.market_id??m.id??'')).filter(id=>eligibleIdSet.has(id)))];
       marketCatalogCalls++;
      }catch(catalogError){
@@ -351,9 +374,14 @@ export default function App(){
     const cached=withOdds.map(e=>({...e,event_date:eventTime(e)}));
     const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id),e])).values()];
     const keptMatches=pruneMatches(merged,savedTickets);setSavedMatches(keptMatches);await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));
-    setTickets([]);setLastUpdate(new Date().toLocaleString());setProgress('');
+    const built=buildTickets(picks);
+    const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));
+    const stored=cleanExpiredTickets([...added,...savedTickets]);
+    setSavedTickets(stored);
+    await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));
+    setTickets(built);setLastUpdate(new Date().toLocaleString());setProgress('');
     setEvents(withOdds);
-    const message='Scanare terminată: '+soccer.length+' competiții europene · '+tasks.length+' zile/competiție · '+marketCatalogCalls+' cataloage zilnice · '+calls+' solicitări de cote · '+marketsRequested+' ID-uri de piață cerute · '+withOdds.length+' meciuri cu piețe/cote · '+(ev.length-withOdds.length)+' meciuri fără cote · '+picks.length+' selecții eligibile pentru bilete. Au fost cerute toate ID-urile de piață eligibile publicate pentru fiecare zi, în loturi de maximum 12.';
+    const message='Scanare și generare automată terminate: '+soccer.length+' competiții europene · '+tasks.length+' zile/competiție · '+marketCatalogCalls+' cataloage zilnice · '+calls+' solicitări de cote · '+marketsRequested+' ID-uri de piață cerute · '+withOdds.length+' meciuri cu piețe/cote · '+(ev.length-withOdds.length)+' meciuri fără cote · '+picks.length+' selecții eligibile · '+built.length+' bilete generate și salvate. '+(built.length?'Biletele respectă cota totală minimă 40 și limitele configurate.':'Nu există suficiente selecții reale eligibile pentru cota totală 40; nu au fost completate artificial.');
     setStatus(message);
    }catch(e){setProgress('');setStatus(e.message);}
    finally{setBusy(false);}
