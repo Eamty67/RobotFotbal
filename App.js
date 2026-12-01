@@ -55,7 +55,7 @@ const BAD=['handicap','spread','correct score','exact score','player prop','goal
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','goal band','goal bands','goal ranges','total goals range','total goal range','goals scored range','both teams','btts','gg','team total','first half','second half','half time','halftime','half-time','1st half','2nd half','first period','second period','over 2.5','3+','three or more','btts or','both teams to score or'];
 const norm=x=>String(x||'').toLowerCase();
 const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1',STORE_MANUAL_TICKETS='manual_tickets_v1';
-const API_MIN_INTERVAL=1300;
+const API_MIN_INTERVAL=1300; // Free tier: max 1 request/sec; throttling is enforced in request().
 let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>{const ts=arr(t.legs).map(p=>new Date(p.when||0).getTime()).filter(x=>Number.isFinite(x)&&x>0);return ts.length&&now<=Math.max(...ts)+43200000;});}
@@ -72,33 +72,38 @@ function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home=
 function eventMarketRows(ev){
  const result=[];
  for(const m of arr(ev?.markets)){
-  const market=marketName(m);if(!eligible({name:market}))continue;const groups=new Map();
+  const market=marketName(m);
+  if(!eligible({name:market}))continue;
+  const period=String(m.period_name||m.period||'').trim();
+  const displayMarket=period&&!norm(market).includes(norm(period))?market+' · '+period:market;
+  const groups=new Map();
   for(const p of arr(m.participants)){
    const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
    const lines=arr(p.lines).length?arr(p.lines):[p];
    for(const ln of lines){
     const line=ln.value??ln.line??p.line??p.value??m.line??'';
-    if(isHighOverUnder(outcome,line,market)||!isAllowedGoalInterval(outcome,line,market))continue;
+    if(!isAllowedGoalInterval(outcome,line,market))continue;
     const prices=ln.prices??p.prices;
     let priceRows=[];
     if(Array.isArray(prices))priceRows=prices;
-    else if(prices&&typeof prices==='object')priceRows=Object.entries(prices).map(([affiliate_id,v])=>({...v,affiliate_id}));
+    else if(prices&&typeof prices==='object')priceRows=Object.entries(prices).map(([affiliate_id,v])=>typeof v==='object'?({...v,affiliate_id}):({price:v,affiliate_id}));
     else priceRows=[ln.price!==undefined?ln:p];
     for(const pr of priceRows){
      const odd=dec(pr.price??pr.odds??pr.decimal_odds);
      if(!odd)continue;
      const book=String(pr.affiliate_id??pr.affiliate??pr.bookmaker_id??'necunoscut');
-     const key=String(line)+'|'+book;
-     if(!groups.has(key))groups.set(key,{line,book,rows:[]});
+     const key=period+'|'+String(line)+'|'+book;
+     if(!groups.has(key))groups.set(key,{line,period,book,rows:[]});
      groups.get(key).rows.push({outcome,odd});
     }
    }
   }
   for(const g of groups.values()){
    const uniqueRows=[...new Map(g.rows.map(x=>[String(x.outcome).trim().toLowerCase(),x])).values()];
-   const expected=expectedOutcomes(market),complete=expected!==null&&uniqueRows.length===expected&&!isIntervalMarket(market,'',g.line);
+   const expected=expectedOutcomes(market);
+   const complete=expected!==null&&uniqueRows.length===expected&&!isIntervalMarket(market,'',g.line)&&!/double chance/i.test(market);
    const inv=uniqueRows.reduce((sum,x)=>sum+1/x.odd,0);
-   for(const row of uniqueRows)result.push({market,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null});
+   for(const row of uniqueRows)result.push({market:displayMarket,baseMarket:market,period:g.period,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null});
   }
  }
  return result;
@@ -121,18 +126,21 @@ function collectPicks(events){
   for(const m of arr(ev.markets)){
    const mid=m.market_id??m.id,mname=marketName(m);
    if(!eligible({name:mname}))continue;
+   const period=String(m.period_name||m.period||'').trim();
+   const displayMarket=period&&!norm(mname).includes(norm(period))?mname+' · '+period:mname;
    const groups=new Map();
    for(const p of arr(m.participants)){
     const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
     const lines=arr(p.lines).length?arr(p.lines):[p];
     for(const ln of lines){
      const line=ln.value??ln.line??p.line??p.value??m.line??'';
-     if(isHighOverUnder(outcome,line,mname)||!isAllowedGoalInterval(outcome,line,mname))continue;
-     const key=String(line);if(!groups.has(key))groups.set(key,[]);
+     if(!isAllowedGoalInterval(outcome,line,mname))continue;
+     const key=period+'|'+String(line);
+     if(!groups.has(key))groups.set(key,[]);
      const prices=ln.prices??p.prices;
      let priceRows=[];
      if(Array.isArray(prices))priceRows=prices;
-     else if(prices&&typeof prices==='object')priceRows=Object.entries(prices).map(([affiliate_id,v])=>({...v,affiliate_id}));
+     else if(prices&&typeof prices==='object')priceRows=Object.entries(prices).map(([affiliate_id,v])=>typeof v==='object'?({...v,affiliate_id}):({price:v,affiliate_id}));
      else priceRows=[ln.price!==undefined?ln:p];
      for(const pr of priceRows){
       const odd=dec(pr.price??pr.odds??pr.decimal_odds);
@@ -150,10 +158,8 @@ function collectPicks(events){
      const canNormalize=expected!==null&&uniqueSame.length===expected&&!isIntervalMarket(mname,'',uniqueSame[0]?.line)&&!/double chance/i.test(mname);
      const inv=canNormalize?uniqueSame.reduce((s,x)=>s+1/x.odd,0):0;
      for(const row of uniqueSame){
-      // For overlapping or incomplete markets use the bookmaker-implied probability 1/odds.
-      // Only exhaustive, mutually exclusive outcomes are normalized to remove the margin.
       const prob=canNormalize?(1/row.odd)/inv:1/row.odd;
-      out.push({eventId:ev.event_id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob,probMethod:canNormalize?'no-vig':'implied',when:eventTime(ev),marketId:mid,market:mname,book:row.book});
+      out.push({eventId:ev.event_id??ev.id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob,probMethod:canNormalize?'no-vig':'implied',when:eventTime(ev),marketId:mid,market:displayMarket,period,book:row.book});
      }
     }
    }
@@ -164,26 +170,61 @@ function collectPicks(events){
 function buildTickets(picks){
  const unique=[...new Map(arr(picks)
   .filter(p=>Number.isFinite(Number(p.odd))&&p.odd>=MIN_ODD&&p.odd<=MAX_ODD&&Number.isFinite(Number(p.prob))&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null)
-  .map(p=>[String(p.eventId)+'|'+String(p.market)+'|'+String(p.selection)+'|'+String(p.book),p])).values()];
- const tickets=[],appearances=new Map(),signatures=new Set();
- for(let t=0;t<6;t++){
-  const ranked=[...unique].sort((a,b)=>
-   (appearances.get(String(a.eventId))||0)-(appearances.get(String(b.eventId))||0)||
-   b.prob-a.prob||a.odd-b.odd);
-  const chosen=[],used=new Set();let total=1;
-  for(const p of ranked){
-   if(chosen.length>=MAX_LEGS||total>=TARGET)break;
-   const id=String(p.eventId);
-   if(used.has(id)||(appearances.get(id)||0)>=MAX_MATCH_APPEARANCES)continue;
-   chosen.push(p);used.add(id);total*=p.odd;
+  .map(p=>[String(p.eventId)+'|'+String(p.marketId)+'|'+String(p.period||'')+'|'+String(p.selection)+'|'+String(p.book),p])).values()];
+ const byEvent=new Map();
+ for(const p of unique){
+  const id=String(p.eventId);
+  if(!byEvent.has(id))byEvent.set(id,[]);
+  byEvent.get(id).push(p);
+ }
+ const appearances=new Map(),tickets=[],signatures=new Set();
+ const logTarget=Math.log(TARGET),logMax=Math.log(100000),beamWidth=5000,bucketWidth=0.035;
+ for(let ticketNo=1;ticketNo<=6;ticketNo++){
+  const eventOptions=[];
+  for(const [id,options] of byEvent){
+   if((appearances.get(id)||0)>=MAX_MATCH_APPEARANCES)continue;
+   const ranked=[...options].sort((a,b)=>{
+    const ea=-Math.log(a.prob)/Math.log(a.odd),eb=-Math.log(b.prob)/Math.log(b.odd);
+    return ea-eb||b.prob-a.prob;
+   });
+   if(ranked.length)eventOptions.push(ranked.slice(0,6));
   }
-  if(total<TARGET)break;
-  const signature=[...used].sort().join('|');
-  if(signatures.has(signature))break;
-  signatures.add(signature);
-  for(const id of used)appearances.set(id,(appearances.get(id)||0)+1);
-  const chance=chosen.reduce((v,p)=>v*p.prob,1);
-  tickets.push({id:t+1,legs:chosen,total,chance,algorithmVersion:2});
+  eventOptions.sort((a,b)=>Math.max(...b.map(x=>x.odd))-Math.max(...a.map(x=>x.odd)));
+  let beam=[{lo:0,lp:0,legs:[]}];
+  for(const options of eventOptions){
+   const expanded=beam.slice();
+   for(const state of beam){
+    if(state.legs.length>=MAX_LEGS||state.lo>=logTarget)continue;
+    for(const p of options){
+     const lo=state.lo+Math.log(p.odd);
+     if(lo>logMax)continue;
+     expanded.push({lo,lp:state.lp+Math.log(p.prob),legs:state.legs.concat(p)});
+    }
+   }
+   const buckets=new Map();
+   for(const state of expanded){
+    const key=state.legs.length+'|'+Math.floor(state.lo/bucketWidth);
+    const group=buckets.get(key)||[];
+    group.push(state);
+    group.sort((a,b)=>b.lp-a.lp);
+    if(group.length>2)group.length=2;
+    buckets.set(key,group);
+   }
+   beam=[...buckets.values()].flat().sort((a,b)=>b.lp-a.lp).slice(0,beamWidth);
+   if(!beam.length)break;
+  }
+  const solutions=beam.filter(s=>s.legs.length>0&&s.legs.length<=MAX_LEGS&&s.lo>=logTarget&&s.lo<=logMax);
+  solutions.sort((a,b)=>b.lp-a.lp);
+  let chosen=null;
+  for(const s of solutions){
+   const signature=s.legs.map(p=>String(p.eventId)+'|'+p.marketId+'|'+p.selection+'|'+p.book).sort().join('||');
+   if(!signatures.has(signature)){chosen={...s,signature};break;}
+  }
+  if(!chosen)break;
+  signatures.add(chosen.signature);
+  const total=Math.exp(chosen.lo),chance=Math.exp(chosen.lp);
+  for(const p of chosen.legs){const id=String(p.eventId);appearances.set(id,(appearances.get(id)||0)+1);}
+  tickets.push({id:ticketNo,legs:chosen.legs,total,chance,algorithmVersion:3});
  }
  return tickets;
 }
@@ -221,73 +262,100 @@ export default function App(){
  const saveKey=async()=>{if(!key.trim()){Alert.alert('Cheie lipsă','Introdu cheia API.');return;}await AsyncStorage.setItem('api_key',key.trim());setSaved(true);setStatus('Cheia a fost salvată local pe telefon.');};
  const loadCatalog=async()=>{if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia TheRundown.');setBusy(true);try{const s=await request('/sports');await new Promise(r=>setTimeout(r,1100));const m=await request('/markets');const ss=arr(s.sports||s.data||s);const mm=arr(m.markets||m.data||m);setSports(ss);setMarkets(mm);const elig=mm.filter(eligible);setCatalogCount(mm.length);setEligibleCount(elig.length);setStatus('Catalog încărcat: '+ss.length+' competiții în catalog, '+mm.length+' piețe totale; se vor folosi numai piețele eligibile la meciuri din Europa.');}catch(e){setStatus(e.message);}finally{setBusy(false);}};
  const analyze=async()=>{
-  if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');
-  if(!markets.length)return Alert.alert('Catalog necesar','Apasă mai întâi „Încarcă catalogul”.');
-  setBusy(true);setEvents([]);setTickets([]);setProgress('Pregătesc lista competițiilor europene…');
-  try{
-   const ms=markets.filter(eligible);setCatalogCount(markets.length);setEligibleCount(ms.length);
-   const soccer=sports.filter(isEuropeFootballSport);
-   if(!soccer.length){
-    const found=sports.map(s=>(s.sport_id??s.id??'?')+': '+sportLabel(s)).join(' | ');
-    throw new Error('Nu am identificat competiții europene de fotbal. Catalog API: '+found.slice(0,900));
-   }
-   const ids=soccer.map(s=>s.sport_id??s.id).filter(Boolean);
-   setProgress('Verific calendarul TheRundown pentru '+ids.length+' competiții europene…');
-   const datesResponse=await request('/sports/dates?format=epoch&exclude_canceled=true&sport_ids='+ids.join(','));
-   const dateMap=datesResponse?.data&&typeof datesResponse.data==='object'?datesResponse.data:datesResponse;
-   const today=new Date();today.setUTCHours(0,0,0,0);
-   const limit=new Date(today);limit.setUTCDate(limit.getUTCDate()+7);
-   const tasks=[];
-   const toApiDate=(v)=>{
-    if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){
-     const n=Number(v);return new Date(n<1e12?n*1000:n).toISOString().slice(0,10);
+   if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');
+   if(!markets.length)return Alert.alert('Catalog necesar','Apasă mai întâi „Încarcă catalogul”.');
+   setBusy(true);setEvents([]);setTickets([]);setProgress('Pregătesc piețele eligibile din catalog…');
+   try{
+    const eligibleMarkets=markets.filter(eligible);
+    const eligibleIds=[...new Set(eligibleMarkets.map(m=>Number(m.market_id??m.id)).filter(n=>Number.isInteger(n)&&n>0))];
+    setCatalogCount(markets.length);setEligibleCount(eligibleIds.length);
+    if(!eligibleIds.length)throw new Error('Catalogul nu conține ID-uri valide pentru piețele cerute. Verifică /markets și numele piețelor.');
+    const eligibleIdSet=new Set(eligibleIds.map(String));
+    const soccer=sports.filter(isEuropeFootballSport);
+    if(!soccer.length){
+     const found=sports.map(s=>(s.sport_id??s.id??'?')+': '+sportLabel(s)).join(' | ');
+     throw new Error('Nu am identificat competiții europene de fotbal. Catalog API: '+found.slice(0,900));
     }
-    const s=String(v||'').trim(),m=s.match(/^(\d{4}-\d{2}-\d{2})/);
-    return m?m[1]:'';
-   };
-   for(const sp of soccer){
-    const sid=String(sp.sport_id??sp.id);
-    let raw=datesForSport(datesResponse,sid);
-    if(!Array.isArray(raw)&&raw&&typeof raw==='object')raw=raw.dates||[];
-    const ds=arr(raw).map(toApiDate).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))
-     .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
-    for(const d of [...new Set(ds)])tasks.push({sp,date:d});
-   }
-   if(!tasks.length){
-    setProgress('Calendar fără date utilizabile. Verific direct următoarele 7 zile pentru fiecare competiție europeană…');
+    const ids=soccer.map(s=>s.sport_id??s.id).filter(Boolean);
+    setProgress('Verific calendarul TheRundown pentru '+ids.length+' competiții europene…');
+    const datesResponse=await request('/sports/dates?format=epoch&exclude_canceled=true&sport_ids='+ids.join(','));
+    const today=new Date();today.setUTCHours(0,0,0,0);
+    const limit=new Date(today);limit.setUTCDate(limit.getUTCDate()+7);
+    const tasks=[];
+    const toApiDate=(v)=>{
+     if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){
+      const n=Number(v);return new Date(n<1e12?n*1000:n).toISOString().slice(0,10);
+     }
+     const s=String(v||'').trim(),m=s.match(/^(\d{4}-\d{2}-\d{2})/);
+     return m?m[1]:'';
+    };
     for(const sp of soccer){
-     for(let offset=0;offset<=7;offset++){
-      const d=new Date(today);d.setUTCDate(d.getUTCDate()+offset);
-      tasks.push({sp,date:d.toISOString().slice(0,10)});
+     const sid=String(sp.sport_id??sp.id);
+     const raw=datesForSport(datesResponse,sid);
+     const ds=arr(raw).map(toApiDate).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))
+      .filter(d=>{const x=new Date(d+'T00:00:00Z');return x>=today&&x<=limit;});
+     for(const d of [...new Set(ds)])tasks.push({sp,date:d});
+    }
+    if(!tasks.length){
+     setProgress('Calendar fără date utilizabile. Verific direct următoarele 7 zile pentru fiecare competiție europeană…');
+     for(const sp of soccer){
+      for(let offset=0;offset<=7;offset++){
+       const d=new Date(today);d.setUTCDate(d.getUTCDate()+offset);
+       tasks.push({sp,date:d.toISOString().slice(0,10)});
+      }
      }
     }
-   }
-   const all=[];let calls=0;
-   for(const task of tasks){
-    const sid=task.sp.sport_id??task.sp.id;
-    setProgress('Caut meciuri: '+sportLabel(task.sp)+' · '+task.date+' · '+(calls+1)+'/'+tasks.length+' solicitări');
-    if(calls)await new Promise(r=>setTimeout(r,1100));
-    const data=await request('/sports/'+sid+'/events/'+task.date+'?affiliate_ids='+BOOKS+'&hide_closed=true');
-    all.push(...extractEvents(data));
-    calls++;
-    const current=new Map();for(const e of all)current.set(e.event_id||JSON.stringify(e),e);
-    setEvents([...current.values()].filter(e=>eventMarketRows(e).length>0));
-   }
-   const unique=new Map();for(const e of all)unique.set(e.event_id||JSON.stringify(e),e);
-   const ev=[...unique.values()];
-   const picks=collectPicks(ev);
-   const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
-   const cached=withOdds.map(e=>({...e,event_date:eventTime(e)}));
-   const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id),e])).values()];
-   const keptMatches=pruneMatches(merged,savedTickets);setSavedMatches(keptMatches);await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));
-   setTickets([]);setLastUpdate(new Date().toLocaleString());setProgress('');
-   setEvents(withOdds);
-   const message='Scanare terminată: '+soccer.length+' competiții europene principale · '+calls+' solicitări · '+withOdds.length+' meciuri cu piețe și cote · '+(ev.length-withOdds.length)+' meciuri fără piețe/cote ignorate · '+picks.length+' selecții eligibile analizate. Apasă GENERARE MANUALĂ pentru bilete.';
-   setStatus(message);
-  }catch(e){setProgress('');setStatus(e.message);}
-  finally{setBusy(false);}
- };
- const openPopularMatches=async()=>{try{await Linking.openURL('https://www.actionnetwork.com/soccer/public-betting');}catch(e){Alert.alert('Sursa nu poate fi deschisă','Deschide manual https://www.actionnetwork.com/soccer/public-betting');}};
+    const allEvents=new Map();let calls=0,marketCatalogCalls=0,marketsRequested=0;
+    for(let ti=0;ti<tasks.length;ti++){
+     const task=tasks[ti],sid=task.sp.sport_id??task.sp.id;
+     setProgress('Catalog piețe: '+sportLabel(task.sp)+' · '+task.date+' · '+(ti+1)+'/'+tasks.length);
+     let availableIds=[];
+     try{
+      const catalog=await request('/sports/'+sid+'/markets/'+task.date);
+      const defs=arr(catalog?.markets||catalog?.market_definitions||catalog?.data||catalog);
+      availableIds=[...new Set(defs.map(m=>String(m.market_id??m.id??'')).filter(id=>eligibleIdSet.has(id)))];
+      marketCatalogCalls++;
+     }catch(catalogError){
+      setStatus('Catalogul pe zi nu a putut fi citit pentru '+sportLabel(task.sp)+': '+catalogError.message+' · folosesc ID-urile eligibile globale.');
+     }
+     if(!availableIds.length)availableIds=eligibleIds.map(String);
+     const batches=[];
+     for(let i=0;i<availableIds.length;i+=12)batches.push(availableIds.slice(i,i+12));
+     for(let bi=0;bi<batches.length;bi++){
+      const batch=batches[bi];
+      setProgress('Citesc '+sportLabel(task.sp)+' · '+task.date+' · lot piețe '+(bi+1)+'/'+batches.length+' · '+(calls+1)+' solicitări de cote');
+      const path='/sports/'+sid+'/events/'+task.date+'?market_ids='+batch.join(',')+'&affiliate_ids='+BOOKS+'&main_line=false&hide_closed=true';
+      const data=await request(path);
+      calls++;marketsRequested+=batch.length;
+      for(const event of extractEvents(data)){
+       const eid=String(event.event_id??event.id??'');
+       if(!eid)continue;
+       if(!allEvents.has(eid))allEvents.set(eid,{...event,markets:[]});
+       const target=allEvents.get(eid);
+       const known=new Set(arr(target.markets).map(m=>String(m.market_id??m.id)+'|'+String(m.period_name??m.period??'')+'|'+marketName(m)));
+       for(const market of arr(event.markets)){
+        const mk=String(market.market_id??market.id)+'|'+String(market.period_name??market.period??'')+'|'+marketName(market);
+        if(!known.has(mk)){target.markets.push(market);known.add(mk);}
+       }
+      }
+     }
+     const current=[...allEvents.values()].filter(e=>eventMarketRows(e).length>0);
+     setEvents(current);
+    }
+    const ev=[...allEvents.values()];
+    const picks=collectPicks(ev);
+    const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
+    const cached=withOdds.map(e=>({...e,event_date:eventTime(e)}));
+    const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id),e])).values()];
+    const keptMatches=pruneMatches(merged,savedTickets);setSavedMatches(keptMatches);await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));
+    setTickets([]);setLastUpdate(new Date().toLocaleString());setProgress('');
+    setEvents(withOdds);
+    const message='Scanare terminată: '+soccer.length+' competiții europene · '+tasks.length+' zile/competiție · '+marketCatalogCalls+' cataloage zilnice · '+calls+' solicitări de cote · '+marketsRequested+' ID-uri de piață cerute · '+withOdds.length+' meciuri cu piețe/cote · '+(ev.length-withOdds.length)+' meciuri fără cote · '+picks.length+' selecții eligibile pentru bilete. Au fost cerute toate ID-urile de piață eligibile publicate pentru fiecare zi, în loturi de maximum 12.';
+    setStatus(message);
+   }catch(e){setProgress('');setStatus(e.message);}
+   finally{setBusy(false);}
+  };
+const openPopularMatches=async()=>{try{await Linking.openURL('https://www.actionnetwork.com/soccer/public-betting');}catch(e){Alert.alert('Sursa nu poate fi deschisă','Deschide manual https://www.actionnetwork.com/soccer/public-betting');}};
   const generateManual=async()=>{if(busy)return;const source=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()];if(!source.length){Alert.alert('Nu există meciuri','Scanează mai întâi meciurile și încarcă datele cu cote.');return;}setBusy(true);setProgress('Construiesc biletele din meciurile deja salvate. Nu se apelează API-ul…');try{const picks=collectPicks(source),built=buildTickets(picks);if(!built.length){setTickets([]);setStatus('Nu se poate construi niciun bilet care să respecte simultan cota totală minimă 40, cotele individuale între 1.10 și 1.50 și maximum 30 selecții. Nu au fost inventate selecții.');return;}const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));const stored=cleanExpiredTickets([...added,...savedTickets]);setSavedTickets(stored);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));setTickets(built);setStatus('Generare manuală terminată: '+built.length+' bilete complete din '+source.length+' meciuri salvate și '+picks.length+' selecții eligibile.');setTab('analiza');}catch(e){setStatus('Eroare la generarea manuală: '+e.message);}finally{setProgress('');setBusy(false);}};
  const deleteAllTickets=()=>{Alert.alert('Ștergi toate biletele?','Vor fi șterse biletele generate și biletele personale salvate pe acest telefon. Istoricul arhivat nu va fi modificat.',[{text:'ANULEAZĂ',style:'cancel'},{text:'ȘTERGE TOATE',style:'destructive',onPress:async()=>{try{setTickets([]);setSavedTickets([]);setSavedMatches([]);setManualTickets([[],[]]);await AsyncStorage.multiRemove([STORE_TICKETS,STORE_MATCHES,STORE_MANUAL_TICKETS]);setStatus('Toate biletele active și selecțiile personale au fost șterse. Istoricul arhivat a fost păstrat.');}catch(e){setStatus('Eroare la ștergerea biletelor: '+e.message);}}}]);};
  const verifySaved=async()=>{if(!savedTickets.length)return Alert.alert('Nu există bilete','Nu ai bilete salvate.');setBusy(true);setProgress('Verific rezultatele meciurilor salvate…');try{const ids=[...new Set(savedTickets.flatMap(t=>t.legs.map(p=>p.eventId)).filter(Boolean))],map=new Map(savedMatches.map(e=>[String(e.event_id),e]));let count=0;for(const id of ids){const old=map.get(String(id));if(!old)continue;const kick=new Date(eventTime(old)||0).getTime();if(kick>Date.now())continue;try{const r=await request('/events/'+encodeURIComponent(id)+'?affiliate_ids=0');map.set(String(id),{...old,...(r.event||r.data||r)});count++;}catch(e){if(String(e.message).includes('429'))throw e;}if(count<ids.length)await new Promise(r=>setTimeout(r,1100));setProgress('Meciuri verificate: '+count+'/'+ids.length);}const next=savedTickets.map(t=>({...t,legs:t.legs.map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}));const kept=cleanExpiredTickets(next),matches=pruneMatches([...map.values()],kept);setSavedTickets(kept);setSavedMatches(matches);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(matches));setProgress('');setStatus('Verificare terminată. Meciuri actualizate: '+count+'.');}catch(e){setProgress('');setStatus('Verificare oprită: '+e.message);}finally{setBusy(false);}};
