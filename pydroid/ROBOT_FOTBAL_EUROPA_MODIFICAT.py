@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 ROBOT FOTBAL EUROPA - TheRundown API v2
-Pydroid 3 + Kivy | cote reale | cache API | 6 bilete
+Pydroid 3 + Kivy | cote reale | catalog complet piețe | generator beam-search | 6 bilete
 Nu inventeaza meciuri, cote sau probabilitati.
 """
 import os, json, time, math, re, html, threading, urllib.request, urllib.parse, urllib.error
@@ -365,6 +365,7 @@ def market_is_forbidden(market_name):
     return any(term in name for term in forbidden)
 
 def extract_event_picks(event, sport_id, sport_name, books, start_limit, end_limit):
+    """Parsează complet schema V2: market -> participants -> lines -> prices."""
     eid = str(event.get("event_id") or event.get("id") or "")
     dt = parse_dt(event.get("event_date") or event.get("event_time") or event.get("start_time"))
     home, away = get_event_teams(event)
@@ -375,51 +376,78 @@ def extract_event_picks(event, sport_id, sport_name, books, start_limit, end_lim
     base = {"event_id": eid, "sport_id": sport_id, "sport": sport_name,
             "home": str(home), "away": str(away), "start": dt.isoformat()}
     grouped = {}
-    for market in event.get("markets") or []:
+
+    def as_rows(value):
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            return list(value.values())
+        return []
+
+    for market in as_rows(event.get("markets") or []):
         if not isinstance(market, dict):
             continue
-        mid = str(market.get("market_id", ""))
+        mid = str(market.get("market_id", market.get("id", "")))
         mname = str(market.get("name") or market.get("market_name") or
                     market.get("description") or "Piață {}".format(mid)).strip()
-        if mid == "2" or market_is_forbidden(mname):
+        # ID 2 este spread în catalogul standard, dar excluderea principală
+        # se face după denumire pentru a nu elimina accidental alte piețe.
+        if market_is_forbidden(mname) or (mid == "2" and not mname):
             continue
-        # Sunt păstrate piețele returnate efectiv de API. Nu inventăm ID-uri,
-        # tipuri de piețe sau cote. Liniile și intervalele vin din participanți.
-        for participant in market.get("participants") or []:
+        period = str(market.get("period") or market.get("period_name") or "")
+        participants = as_rows(market.get("participants") or [])
+        for participant in participants:
             if not isinstance(participant, dict):
                 continue
             outcome = str(participant.get("name") or participant.get("participant_name") or
-                          participant.get("label") or "").strip()
+                          participant.get("label") or participant.get("type") or "").strip()
             if not outcome:
                 continue
-            for line in participant.get("lines") or []:
+            lines = participant.get("lines")
+            if lines is None and participant.get("prices") is not None:
+                lines = [{"value": participant.get("line"), "prices": participant.get("prices")}]
+            for line in as_rows(lines or []):
                 if not isinstance(line, dict):
                     continue
-                line_value = line.get("value")
+                line_value = line.get("value", line.get("line"))
                 line_key = "" if line_value is None else str(line_value)
                 prices = line.get("prices") or {}
-                for aid, price_info in prices.items():
-                    aid = str(aid)
-                    if aid not in books or not isinstance(price_info, dict) or price_info.get("closed_at"):
+                if isinstance(prices, list):
+                    price_rows = prices
+                elif isinstance(prices, dict):
+                    price_rows = []
+                    for aid, info in prices.items():
+                        if isinstance(info, dict):
+                            row = dict(info)
+                            row.setdefault("affiliate_id", aid)
+                            price_rows.append(row)
+                else:
+                    price_rows = []
+                for price_info in price_rows:
+                    if not isinstance(price_info, dict) or price_info.get("closed_at"):
                         continue
-                    odds = decimal_odds(price_info.get("price"))
-                    if odds is None:
+                    aid = str(price_info.get("affiliate_id", price_info.get("affiliate", "")))
+                    if aid not in books:
                         continue
-                    group_key = (mid, mname, line_key, aid)
+                    odds = decimal_odds(price_info.get("price", price_info.get("odds")))
+                    if odds is None or abs(odds - 0.0001) < 1e-8:
+                        continue
+                    group_key = (mid, mname, period, line_key, aid)
                     grouped.setdefault(group_key, []).append({
                         "outcome": outcome, "odds": odds, "market": mname,
-                        "market_id": mid, "line": line_key, "bookmaker": books[aid],
-                        "affiliate_id": aid
+                        "market_id": mid, "period": period, "line": line_key,
+                        "bookmaker": books[aid], "affiliate_id": aid
                     })
+
     result = []
-    for (mid, mname, line, aid), entries in grouped.items():
+    for (mid, mname, period, line, aid), entries in grouped.items():
         unique = {}
         for entry in entries:
             old = unique.get(entry["outcome"])
             if old is None or entry["odds"] > old["odds"]:
                 unique[entry["outcome"]] = entry
-        # Probabilitatea fără marjă se calculează doar dacă API-ul a returnat
-        # cel puțin două rezultate pentru aceeași piață/linie/casă.
+        # Fără minimum două rezultate comparabile nu calculăm o probabilitate
+        # fără marjă și nu afișăm o probabilitate inventată.
         if len(unique) < 2:
             continue
         inv = {name: 1.0 / item["odds"] for name, item in unique.items()}
@@ -431,12 +459,12 @@ def extract_event_picks(event, sport_id, sport_name, books, start_limit, end_lim
             pick.update(item)
             pick["outcome"] = outcome
             pick["p"] = inv[outcome] / total
-            pick["prob_method"] = "Probabilitate de piață fără marjă, aceeași casă/piață/linie"
+            pick["prob_method"] = "Fără marjă: aceeași casă, piață, perioadă și linie"
             result.append(pick)
     return result
 
 def discover_market_ids(key, sport_id, date_str, cache, force=False):
-    """Return market IDs actually published by TheRundown for this sport/date."""
+    """Descoperă toate piețele publicate pentru competiția și data cerută."""
     cache_key = "market_catalog:{}:{}".format(sport_id, date_str)
     if force:
         cache.setdefault("snapshots", {}).pop(cache_key, None)
@@ -448,20 +476,24 @@ def discover_market_ids(key, sport_id, date_str, cache, force=False):
         payload, _ = api_json(url, key)
         return payload
 
-    data, hit = cached_call(cache, cache_key, 12 * 60 * 60, loader)
-    rows = rows_of(data, ("markets", "data"))
-    ids = []
+    data, hit = cached_call(cache, cache_key, 6 * 60 * 60, loader)
+    rows = rows_of(data, ("markets", "market_definitions", "data"))
+    ids, labels = [], {}
     for row in rows:
         if not isinstance(row, dict):
             continue
         mid = row.get("market_id", row.get("id"))
-        if mid is not None:
-            try:
-                ids.append(int(mid))
-            except (TypeError, ValueError):
-                continue
-    return sorted(set(ids)), hit
-
+        name = str(row.get("name") or row.get("market_name") or row.get("description") or "").strip()
+        if mid is None:
+            continue
+        try:
+            mid = int(mid)
+        except (TypeError, ValueError):
+            continue
+        ids.append(mid)
+        if name:
+            labels[mid] = name
+    return sorted(set(ids)), hit, labels
 
 def fetch_picks(key, log, force=False):
     cache = load_cache()
@@ -480,15 +512,17 @@ def fetch_picks(key, log, force=False):
     for sid, day in schedule:
         # Cache scurt pentru refresh normal; actualizarea forțată recitește direct API-ul.
         try:
-            market_ids, market_cache_hit = discover_market_ids(key, sid, day, cache, force=force)
+            market_ids, market_cache_hit, market_labels = discover_market_ids(key, sid, day, cache, force=force)
             if market_ids:
-                log("{} {}: catalog piețe {} ID-uri{}.".format(
-                    sports[sid], day, len(market_ids), " (cache)" if market_cache_hit else " (API)"))
+                log("{} {}: {} ID-uri de piață publicate{}: {}.".format(
+                    sports[sid], day, len(market_ids), " (cache)" if market_cache_hit else " (API)",
+                    " | ".join("{}={}".format(mid, market_labels.get(mid, "denumire indisponibilă"))
+                               for mid in market_ids)))
             else:
                 log("{} {}: catalogul piețelor nu a returnat ID-uri; cer piețele implicite ale evenimentului.".format(
                     sports[sid], day))
         except Exception as market_error:
-            market_ids = []
+            market_ids, market_labels = [], {}
             log("Catalog piețe {} {} indisponibil: {}. Încerc toate piețele returnate implicit de eveniment.".format(
                 sports[sid], day, str(market_error)[:140]))
         # API-ul acceptă maximum 12 market_ids per cerere. Cerem toate piețele
@@ -576,7 +610,7 @@ def fetch_picks(key, log, force=False):
     # O singură selecție pe aceeași combinație eveniment/piață/linie/rezultat.
     unique = {}
     for pick in picks:
-        key_id = (pick["event_id"], pick["market_id"], pick["line"], pick["outcome"])
+        key_id = (pick["event_id"], pick["market_id"], pick.get("period", ""), pick["line"], pick["outcome"])
         old = unique.get(key_id)
         if old is None or pick["p"] > old["p"]:
             unique[key_id] = pick
@@ -780,67 +814,101 @@ def search_ticket(pool, low, high, min_legs=1, max_legs=None, used=None, beam_wi
     return [pool[i] for i in solutions[0][2]]
 
 def build_target_ticket(picks, used, low, high, min_legs=1, max_legs=None):
-    """
-    Construiește un bilet cu probabilitate cumulată cât mai bună, dar respectă
-    simultan cota totală, intervalul cotelor individuale și limita de meciuri.
-    Nu abandonează doar fiindcă primele 30 de favorite au cote prea mici:
-    ordonează selecțiile după costul de probabilitate pentru fiecare unitate
-    de cotă și verifică fezabilitatea înainte să salveze biletul.
-    """
+    """Caută o combinație validă prin beam-search pe evenimente distincte."""
     pool = candidate_pool(picks, used, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE)
-    limit = min(30, max_legs if max_legs is not None else 30, len(pool))
+    limit = min(30, max_legs if max_legs is not None else 30)
     if not pool or limit < min_legs:
         return []
 
-    def efficiency(pick):
-        odds = max(1.000001, float(pick.get("odds", 0) or 0))
-        prob = min(0.999999, max(0.000001, float(
-            pick.get("fair_probability", pick.get("p", 0)) or 0)))
-        return (-math.log(prob) / math.log(odds), -prob, odds)
-
-    # Împarte selecțiile între familiile de piețe disponibile. Păstrează
-    # ordinea de eficiență în interiorul fiecărei familii și maximum o selecție/meci.
-    groups = {}
+    # Maximum 5 alternative reale pentru fiecare meci; alegerea finală este
+    # făcută global, nu printr-o selecție lacomă care poate rata cota 40.
+    by_event = {}
     for pick in pool:
-        groups.setdefault(market_family(pick), []).append(pick)
-    family_order = ("Șansă dublă", "Intervale goluri", "Câștigător meci",
-                    "Piețe reprize", "Peste/Sub goluri")
-    ordered_families = [x for x in family_order if x in groups]
-    ordered_families += sorted(x for x in groups if x not in ordered_families)
-    for family in ordered_families:
-        groups[family].sort(key=efficiency)
-    ranked = []
-    while any(groups.values()):
-        for family in ordered_families:
-            if groups[family]:
-                ranked.append(groups[family].pop(0))
-
-    ticket = []
-    selected_events = set()
-    total_odds = 1.0
-    for pick in ranked:
-        if len(ticket) >= limit:
-            break
         eid = str(pick.get("event_id") or "")
-        if not eid or eid in selected_events:
+        if not eid or used.get(eid, 0) >= 3:
             continue
-        odds = float(pick["odds"])
-        if total_odds * odds > float(high):
-            continue
-        ticket.append(pick)
-        selected_events.add(eid)
-        total_odds *= odds
-        if len(ticket) >= min_legs and total_odds >= float(low):
+        by_event.setdefault(eid, []).append(pick)
+
+    events = []
+    for eid, options in by_event.items():
+        options.sort(key=lambda p: (
+            -math.log(max(1e-12, float(p.get("p", 0) or 0)))
+            / max(1e-9, math.log(float(p.get("odds", 1.01) or 1.01))),
+            -float(p.get("p", 0) or 0)
+        ))
+        events.append(options[:5])
+    events.sort(key=lambda opts: max(float(p.get("odds", 1.0)) for p in opts), reverse=True)
+
+    log_low, log_high = math.log(float(low)), math.log(float(high))
+    # state = (log odds, log probability, picks tuple)
+    beam = [(0.0, 0.0, tuple())]
+    beam_width = 7000
+    bucket_width = 0.035
+
+    for options in events:
+        expanded = list(beam)
+        for log_odds, log_prob, chosen in beam:
+            if len(chosen) >= limit or log_odds >= log_low:
+                continue
+            for pick in options:
+                odds = float(pick.get("odds", 0) or 0)
+                prob = float(pick.get("p", 0) or 0)
+                if not (COTA_MINIMA_SELECTIE <= odds <= COTA_MAXIMA_SELECTIE and 0 < prob < 1):
+                    continue
+                new_lo = log_odds + math.log(odds)
+                if new_lo > log_high:
+                    continue
+                new_lp = log_prob + math.log(prob)
+                expanded.append((new_lo, new_lp, chosen + (pick,)))
+
+        # Păstrează cele mai bune stări în fiecare bandă de cotă, pentru ca
+        # soluțiile apropiate de 40 să nu fie eliminate de cele cu cote mici.
+        buckets = {}
+        for state in expanded:
+            lo, lp, selected = state
+            if len(selected) > limit:
+                continue
+            bucket = (len(selected), int(lo / bucket_width))
+            old = buckets.get(bucket)
+            if old is None or lp > old[1]:
+                buckets[bucket] = state
+        beam = sorted(buckets.values(), key=lambda s: (s[1], s[0]), reverse=True)[:beam_width]
+        if not beam:
             break
 
-    if len(ticket) < min_legs or total_odds < float(low) or total_odds > float(high):
-        return []
+    solutions = [s for s in beam
+                 if min_legs <= len(s[2]) <= limit and log_low <= s[0] <= log_high]
+    if not solutions:
+        # Beam-ul poate fi strâns; încearcă o construcție de rezervă cu
+        # eficiență bună, dar fără să dubleze vreun meci.
+        ranked = sorted(pool, key=lambda p: (
+            -math.log(max(1e-12, float(p.get("p", 0) or 0)))
+            / max(1e-9, math.log(float(p.get("odds", 1.01) or 1.01)))
+        ))
+        ticket, total = [], 1.0
+        seen = set()
+        for pick in ranked:
+            eid = str(pick.get("event_id") or "")
+            odds = float(pick.get("odds", 0) or 0)
+            if not eid or eid in seen or used.get(eid, 0) >= 3 or len(ticket) >= limit:
+                continue
+            if total * odds > float(high):
+                continue
+            ticket.append(pick)
+            seen.add(eid)
+            total *= odds
+            if total >= float(low):
+                break
+        if total < float(low):
+            return []
+    else:
+        solutions.sort(key=lambda s: (s[1], -len(s[2])), reverse=True)
+        ticket = list(solutions[0][2])
 
     for pick in ticket:
-        eid = pick["event_id"]
+        eid = str(pick["event_id"])
         used[eid] = used.get(eid, 0) + 1
     return ticket
-
 
 def build_safe_minimum_ticket(picks, used, target_odds=50.0, min_odds=1.10, max_odds=1.50):
     """Build from the highest fair-probability picks; never exceed 30 matches."""
@@ -1042,7 +1110,7 @@ class RobotAndroid(App):
         self.add_btn(actions,"CONFIGURARE API",self.configure,C["blue"])
         self.add_btn(actions,"ACTUALIZEAZĂ MECIURI",lambda:self.refresh(False),C["green"])
         self.add_btn(actions,"ACTUALIZARE FORȚATĂ",lambda:self.refresh(True),C["orange"])
-        self.add_btn(actions,"GENEREAZĂ 4 BILETE ROBOT",self.generate,C["purple"])
+        self.add_btn(actions,"GENEREAZĂ 6 BILETE ROBOT",self.generate,C["purple"])
         self.add_btn(actions,"2 BILETE MANUALE",self.manual_menu,C["orange"])
         self.add_btn(actions,"ISTORIC BILETE",self.history,C["gray"])
         self.add_btn(actions,"ȘTERGE BILETE",self.delete_tickets,C["red"])
