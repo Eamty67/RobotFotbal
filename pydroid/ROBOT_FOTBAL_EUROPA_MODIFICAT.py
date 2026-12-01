@@ -749,25 +749,42 @@ def search_ticket(pool, low, high, min_legs=1, max_legs=None, used=None, beam_wi
     return [pool[i] for i in solutions[0][2]]
 
 def build_target_ticket(picks, used, low, high, min_legs=1, max_legs=None):
-    """Fast greedy builder: highest real probability first, odds constrained to 1.10–1.50."""
+    """
+    Construiește un bilet cu probabilitate cumulată cât mai bună, dar respectă
+    simultan cota totală, intervalul cotelor individuale și limita de meciuri.
+    Nu abandonează doar fiindcă primele 30 de favorite au cote prea mici:
+    ordonează selecțiile după costul de probabilitate pentru fiecare unitate
+    de cotă și verifică fezabilitatea înainte să salveze biletul.
+    """
     pool = candidate_pool(picks, used, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE)
-    max_legs = min(30, max_legs if max_legs is not None else 30, len(pool))
-    if not pool or max_legs < min_legs:
+    limit = min(30, max_legs if max_legs is not None else 30, len(pool))
+    if not pool or limit < min_legs:
         return []
+
+    def efficiency(pick):
+        odds = max(1.000001, float(pick.get("odds", 0) or 0))
+        prob = min(0.999999, max(0.000001, float(
+            pick.get("fair_probability", pick.get("p", 0)) or 0)))
+        return (-math.log(prob) / math.log(odds), -prob, odds)
+
+    # Cea mai bună probabilitate relativ la creșterea de cotă.
+    ranked = sorted(pool, key=efficiency)
     ticket = []
     total_odds = 1.0
-    for pick in pool:
-        if len(ticket) >= max_legs:
+    for pick in ranked:
+        if len(ticket) >= limit:
             break
-        next_total = total_odds * float(pick["odds"])
-        if next_total > float(high):
+        odds = float(pick["odds"])
+        if total_odds * odds > float(high):
             continue
         ticket.append(pick)
-        total_odds = next_total
+        total_odds *= odds
         if len(ticket) >= min_legs and total_odds >= float(low):
             break
+
     if len(ticket) < min_legs or total_odds < float(low) or total_odds > float(high):
         return []
+
     for pick in ticket:
         eid = pick["event_id"]
         used[eid] = used.get(eid, 0) + 1
@@ -1179,22 +1196,35 @@ class RobotAndroid(App):
             return
         used = {}
         generated = []
+        eligible = candidate_pool(
+            self.picks, {}, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE)
         for number in range(1, NUMAR_BILETE + 1):
             ticket = build_target_ticket(
                 self.picks, used, COTA_MINIMA_BILET, 100000.0, 1, 30)
-            generated.append((
-                "BILET ROBOT {}".format(number),
-                ticket,
-                "Cotă totală minimum {:.2f}; cote individuale {:.2f}–{:.2f}; maximum 30 meciuri; maximum 3 apariții/meci în toate biletele.".format(
-                    COTA_MINIMA_BILET, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE)
-            ))
+            odds_total, _ = ticket_stats(ticket)
+            if ticket:
+                note = ("Cotă totală {:.2f}; cote individuale {:.2f}–{:.2f}; "
+                        "{} selecții; maximum 30; maximum 3 apariții/meci în toate biletele.").format(
+                    odds_total, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE,
+                    len(ticket))
+            else:
+                available = candidate_pool(
+                    self.picks, used, COTA_MINIMA_SELECTIE, COTA_MAXIMA_SELECTIE)
+                max_possible = math.prod(sorted(
+                    [float(p["odds"]) for p in available], reverse=True)[:30]) if available else 1.0
+                note = ("NEGENERAT: {} selecții eligibile disponibile pentru acest bilet; "
+                        "cota maximă teoretică în 30 de meciuri este {:.2f}, iar ținta este {:.2f}. "
+                        "Nu au fost relaxate criteriile.").format(
+                    len(available), max_possible, COTA_MINIMA_BILET)
+            generated.append(("BILET ROBOT {}".format(number), ticket, note))
 
         saved, report = [], []
         for name, ticket, note in generated:
             odds, prob = ticket_stats(ticket)
             report.append("[b][color=#55d6ff]{}[/color][/b]\nSelecții: {} | Cotă totală: {:.2f} | Probabilitate cumulată estimată: {:.8f}%\n[color=#ffd43b]{}[/color]".format(
                 name, len(ticket), odds, prob * 100, note))
-            report.append("[color=#b7c7df]Selecțiile sunt alese după probabilitatea reală fără marjă, în intervalul de cote 1.10–1.50. Probabilitățile nu sunt garanții.[/color]")
+            report.append("[color=#b7c7df]Selecțiile sunt alese după probabilitatea reală fără marjă și eficiența probabilitate/cotă, cu cote individuale 1.10–1.50. Probabilitățile nu sunt garanții.[/color]")
+            report.append("[color=#b7c7df]{}[/color]".format(note))
             if not ticket:
                 report.append("[color=#ef4444]NEGENERAT: nu există suficiente selecții reale eligibile pentru atingerea cotei minime. Nu se inventează meciuri sau cote.[/color]")
             for i, pick in enumerate(ticket, 1):
