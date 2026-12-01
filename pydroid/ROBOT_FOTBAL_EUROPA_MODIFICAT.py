@@ -689,7 +689,11 @@ def market_family(pick):
     market = str(pick.get("market", "")).lower()
     outcome = str(pick.get("outcome", "")).lower()
     combined = market + " " + outcome
-    if any(x in combined for x in ("double chance", "chance", "șansă dublă", "sansa dubla", "1x", "x2", "12")):
+    if any(x in combined for x in ("moneyline", "1x2", "winner", "match result",
+                                    "match odds", "câștigător", "castigator", "victorie")):
+        return "Câștigător meci"
+    if any(x in combined for x in ("double chance", "dublă șansă", "dubla sansa",
+                                    "șansă dublă", "sansa dubla")):
         return "Șansă dublă"
     if re.search(r"(?<!\d)([0-9]+)\s*[-–]\s*([0-9]+)(?!\d)", outcome) or any(
         x in combined for x in ("goal range", "goals range", "interval goluri", "scor interval")):
@@ -700,11 +704,7 @@ def market_family(pick):
         return "Piețe reprize"
     if any(x in combined for x in ("total", "over", "under", "peste", "sub", "goluri")):
         return "Peste/Sub goluri"
-    if any(x in combined for x in ("moneyline", "1x2", "winner", "match result",
-                                    "match odds", "câștigător", "castigator", "victorie")):
-        return "Câștigător meci"
     return str(pick.get("market") or "Alte piețe").strip()
-
 
 def candidate_pool(picks, used, min_odds=1.10, max_odds=1.50):
     """
