@@ -684,11 +684,32 @@ def ticket_stats(ticket):
     return (math.prod(float(x["odds"]) for x in ticket),
             math.prod(float(x["p"]) for x in ticket))
 
+def market_family(pick):
+    """Grupează piețele reale pentru a evita ca un singur tip să domine biletele."""
+    market = str(pick.get("market", "")).lower()
+    outcome = str(pick.get("outcome", "")).lower()
+    combined = market + " " + outcome
+    if any(x in combined for x in ("double chance", "chance", "șansă dublă", "sansa dubla", "1x", "x2", "12")):
+        return "Șansă dublă"
+    if re.search(r"(?<!\d)([0-9]+)\s*[-–]\s*([0-9]+)(?!\d)", outcome) or any(
+        x in combined for x in ("goal range", "goals range", "interval goluri", "scor interval")):
+        return "Intervale goluri"
+    if any(x in combined for x in ("first half", "1st half", "1st-half", "second half",
+                                    "2nd half", "2nd-half", "half time", "halftime",
+                                    "prima repriz", "a doua repriz", "repriza")):
+        return "Piețe reprize"
+    if any(x in combined for x in ("total", "over", "under", "peste", "sub", "goluri")):
+        return "Peste/Sub goluri"
+    if any(x in combined for x in ("moneyline", "1x2", "winner", "match result",
+                                    "match odds", "câștigător", "castigator", "victorie")):
+        return "Câștigător meci"
+    return str(pick.get("market") or "Alte piețe").strip()
+
+
 def candidate_pool(picks, used, min_odds=1.10, max_odds=1.50):
     """
-    Păstrează o singură selecție pe meci, dar compară toate piețele/outcome-urile
-    după probabilitatea fără marjă raportată la creșterea cotei. Alegerea exclusiv
-    după probabilitatea maximă bloca frecvent atingerea cotei totale de 40.
+    Păstrează cele mai bune alternative din fiecare meci și familie de piață.
+    Nu elimină din start toate piețele unui meci în favoarea unei singure selecții.
     """
     best = {}
     for p in picks:
@@ -702,17 +723,18 @@ def candidate_pool(picks, used, min_odds=1.10, max_odds=1.50):
             continue
         if not (0 < prob < 1) or used.get(eid, 0) >= 3:
             continue
-        # Cost probabilistic per unitate de cotă; mai mic înseamnă selecție mai eficientă.
+        family = market_family(p)
+        key = (eid, family)
         efficiency = -math.log(max(1e-12, prob)) / max(1e-9, math.log(odds))
-        old = best.get(eid)
+        old = best.get(key)
         if old is None:
-            best[eid] = p
+            best[key] = p
         else:
             old_odds = float(old.get("odds", 0) or 0)
             old_prob = float(old.get("fair_probability", old.get("p", 0)) or 0)
             old_efficiency = -math.log(max(1e-12, old_prob)) / max(1e-9, math.log(old_odds))
             if (efficiency, -prob, -odds) < (old_efficiency, -old_prob, -old_odds):
-                best[eid] = p
+                best[key] = p
     return sorted(best.values(), key=lambda p: (
         -math.log(max(1e-12, float(p.get("fair_probability", p.get("p", 0)) or 0)))
         / max(1e-9, math.log(float(p.get("odds", 1.01) or 1.01))),
@@ -776,17 +798,37 @@ def build_target_ticket(picks, used, low, high, min_legs=1, max_legs=None):
             pick.get("fair_probability", pick.get("p", 0)) or 0)))
         return (-math.log(prob) / math.log(odds), -prob, odds)
 
-    # Cea mai bună probabilitate relativ la creșterea de cotă.
-    ranked = sorted(pool, key=efficiency)
+    # Împarte selecțiile între familiile de piețe disponibile. Păstrează
+    # ordinea de eficiență în interiorul fiecărei familii și maximum o selecție/meci.
+    groups = {}
+    for pick in pool:
+        groups.setdefault(market_family(pick), []).append(pick)
+    family_order = ("Șansă dublă", "Intervale goluri", "Câștigător meci",
+                    "Piețe reprize", "Peste/Sub goluri")
+    ordered_families = [x for x in family_order if x in groups]
+    ordered_families += sorted(x for x in groups if x not in ordered_families)
+    for family in ordered_families:
+        groups[family].sort(key=efficiency)
+    ranked = []
+    while any(groups.values()):
+        for family in ordered_families:
+            if groups[family]:
+                ranked.append(groups[family].pop(0))
+
     ticket = []
+    selected_events = set()
     total_odds = 1.0
     for pick in ranked:
         if len(ticket) >= limit:
             break
+        eid = str(pick.get("event_id") or "")
+        if not eid or eid in selected_events:
+            continue
         odds = float(pick["odds"])
         if total_odds * odds > float(high):
             continue
         ticket.append(pick)
+        selected_events.add(eid)
         total_odds *= odds
         if len(ticket) >= min_legs and total_odds >= float(low):
             break
