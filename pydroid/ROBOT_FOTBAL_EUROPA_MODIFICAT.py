@@ -685,7 +685,11 @@ def ticket_stats(ticket):
             math.prod(float(x["p"]) for x in ticket))
 
 def candidate_pool(picks, used, min_odds=1.10, max_odds=1.50):
-    """One best pick per match, strictly within the requested 1.10–1.50 odds band."""
+    """
+    Păstrează o singură selecție pe meci, dar compară toate piețele/outcome-urile
+    după probabilitatea fără marjă raportată la creșterea cotei. Alegerea exclusiv
+    după probabilitatea maximă bloca frecvent atingerea cotei totale de 40.
+    """
     best = {}
     for p in picks:
         try:
@@ -693,23 +697,28 @@ def candidate_pool(picks, used, min_odds=1.10, max_odds=1.50):
             prob = float(p.get("fair_probability", p.get("p", 0)) or 0)
         except (TypeError, ValueError):
             continue
-        eid = p.get("event_id")
+        eid = str(p.get("event_id") or "")
         if not eid or not p.get("bookmaker") or not (min_odds <= odds <= max_odds):
             continue
         if not (0 < prob < 1) or used.get(eid, 0) >= 3:
             continue
+        # Cost probabilistic per unitate de cotă; mai mic înseamnă selecție mai eficientă.
+        efficiency = -math.log(max(1e-12, prob)) / max(1e-9, math.log(odds))
         old = best.get(eid)
         if old is None:
             best[eid] = p
         else:
-            old_prob = float(old.get("fair_probability", old.get("p", 0)) or 0)
             old_odds = float(old.get("odds", 0) or 0)
-            if (prob, -odds) > (old_prob, -old_odds):
+            old_prob = float(old.get("fair_probability", old.get("p", 0)) or 0)
+            old_efficiency = -math.log(max(1e-12, old_prob)) / max(1e-9, math.log(old_odds))
+            if (efficiency, -prob, -odds) < (old_efficiency, -old_prob, -old_odds):
                 best[eid] = p
     return sorted(best.values(), key=lambda p: (
-        float(p.get("fair_probability", p.get("p", 0)) or 0),
+        -math.log(max(1e-12, float(p.get("fair_probability", p.get("p", 0)) or 0)))
+        / max(1e-9, math.log(float(p.get("odds", 1.01) or 1.01))),
+        -float(p.get("fair_probability", p.get("p", 0)) or 0),
         -float(p.get("odds", 0) or 0)
-    ), reverse=True)
+    ))
 
 def search_ticket(pool, low, high, min_legs=1, max_legs=None, used=None, beam_width=9000):
     """Caută combinații cu o selecție/meci; optimizează probabilitatea cumulată."""
