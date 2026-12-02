@@ -164,7 +164,7 @@ def main():
           "injuries":{"status":"waiting_for_provider_injury_feed","items":[]},
           "updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat()
         }
-    # Keep within the free API quota: at most 11 API calls per run.
+    # Keep within the free API quota: at most 17 API calls per run (68/day on a 6-hour schedule).
     if KEY and fixtures:
         api_meta={"enabled":True,"calls":0,"teamStatsUpdated":0,"playerStatsUpdated":0,"injuryBatches":0}
         now=datetime.datetime.now(datetime.timezone.utc)
