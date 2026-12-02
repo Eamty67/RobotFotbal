@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "ROBOT FOTBAL",
-    "slug": "robot-fotbal",
+    "name": "AI HUB FOTBAL",
+    "slug": "ai-hub-fotbal",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "android": { "package": "ro.eamty67.robotfotbal", "versionCode": 1 }
+    "android": { "package": "ro.eamty67.robotfotbal", "versionCode": 2 }
   }
 }
