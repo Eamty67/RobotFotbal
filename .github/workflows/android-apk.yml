@@ -1,4 +1,5 @@
 name: Build AI HUB FOTBAL APK
+# Rebuild after exposing API key fields on the home screen
 on:
   push:
     branches: [AI-Hub]
