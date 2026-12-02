@@ -297,10 +297,10 @@ export default function App(){
   try{return JSON.parse(body);}catch(e){throw new Error('Răspuns API invalid.');}
  };
  const searchManualMatch=async()=>{
-  const q=manualMatchQuery.trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\\s+/g,' ').trim();
+  const q=manualMatchQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
   const date=String(manualMatchDate||'').trim();
   if(!q){Alert.alert('Introdu meciul','Scrie numele echipelor, de exemplu Arsenal Chelsea.');return;}
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){Alert.alert('Data invalidă','Introdu data în format AAAA-LL-ZZ.');return;}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){Alert.alert('Data invalidă','Introdu data în format AAAA-LL-ZZ.');return;}
   if(!key.trim()){Alert.alert('Cheie API lipsă','Salvează cheia TheRundown în Setări pentru căutarea online.');return;}
   const tokens=q.split(' ').filter(x=>x.length>1&&!['vs','v','the','fc','cf','ac','sc'].includes(x));
   if(!tokens.length){Alert.alert('Căutare prea scurtă','Introdu numele ambelor echipe.');return;}
@@ -317,7 +317,7 @@ export default function App(){
    if(!soccerSports.length)throw new Error('TheRundown nu a returnat competiții europene de fotbal în catalog.');
    let marketCatalog=arr(markets);
    if(!marketCatalog.length){const mc=await request('/markets');marketCatalog=arr(mc?.markets||mc?.data||mc);setMarkets(marketCatalog);}
-   const searchMarketIds=[...new Set(marketCatalog.filter(m=>/(moneyline|winner|1x2|match result|total|goals|over.?under)/i.test(marketName(m))).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\\d+$/.test(x)))].slice(0,12);
+   const searchMarketIds=[...new Set(marketCatalog.filter(m=>/(moneyline|winner|1x2|match result|total|goals|over.?under)/i.test(marketName(m))).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\d+$/.test(x)))].slice(0,12);
    const marketQuery=searchMarketIds.length?searchMarketIds.join(','):'1,2,3,41,42,43';
    const found=new Map();
    for(let i=0;i<soccerSports.length;i++){
@@ -328,7 +328,7 @@ export default function App(){
     const data=await request(path);
     for(const ev of extractEvents(data)){
      const teams=eventTeams(ev);
-     const hay=(teams.home+' '+teams.away+' '+(sp.name||sp.sport_name||'')).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\\s+/g,' ');
+     const hay=(teams.home+' '+teams.away+' '+(sp.name||sp.sport_name||'')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ');
      const score=tokens.reduce((n,w)=>n+(hay.includes(w)?1:0),0);
      if(score===tokens.length){
       const id=String(ev.event_id??ev.id??'');
