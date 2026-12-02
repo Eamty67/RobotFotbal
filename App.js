@@ -1,7 +1,7 @@
-import React, {useEffect, useMemo, useState, useCallback} from 'react';
+import React, {useEffect, useMemo, useState, useCallback, useRef} from 'react';
 import {
   SafeAreaView, ScrollView, View, Text, TouchableOpacity, TextInput,
-  StyleSheet, RefreshControl, StatusBar, BackHandler, Linking, useRef
+  StyleSheet, RefreshControl, StatusBar, BackHandler, Linking
 } from 'react-native';
 
 const FEED = 'https://raw.githubusercontent.com/Eamty67/RobotFotbal/AI-Hub/data/football-data.json';
