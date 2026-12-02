@@ -6,6 +6,6 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "android": { "package": "ro.eamty67.robotfotbal", "versionCode": 2 }
+    "android": { "package": "ro.eamty67.aihubfotbal", "versionCode": 1 }
   }
 }
