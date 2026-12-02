@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Free-tier football data collector and conservative daily ticket builder.
+All provider keys are optional GitHub Actions secrets. Missing data is never fabricated.
+"""
+import os, json, csv, io, time, math, urllib.request, urllib.parse
+from datetime import datetime, timezone, date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+DATA.mkdir(exist_ok=True)
+TODAY = datetime.now(timezone.utc).date()
+END = TODAY + timedelta(days=7)
+UA = "AI-Hub-Fotbal/2.0 (+https://github.com/Eamty67/RobotFotbal)"
+def get_json(url, headers=None, timeout=25):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+def get_text(url):
+    req=urllib.request.Request(url,headers={"User-Agent":UA})
+    with urllib.request.urlopen(req,timeout=25) as r: return r.read().decode("utf-8-sig")
+def safe_float(x):
+    try: return float(str(x).replace(",", "."))
+    except Exception: return None
+def decimal_odds(price):
+    """TheRundown American odds to decimal; decimal prices pass through."""
+    p=safe_float(price)
+    if p is None or p == 0: return None
+    if p >= 1.01 and p < 100: return p
+    return 1 + (p/100 if p > 0 else 100/abs(p))
+def american_to_prob(price):
+    p=safe_float(price)
+    if p is None or p == 0: return None
+    return 100/(p+100) if p > 0 else abs(p)/(abs(p)+100)
+def fetch_open_matchday():
+    leagues = {
+      "ENG_1_premier-league":"Premier League","ESP_1_la-liga":"La Liga","GER_1_bundesliga":"Bundesliga",
+      "ITA_1_serie-a":"Serie A","FRA_1_ligue-1":"Ligue 1","NED_1_eredivisie":"Eredivisie",
+      "POR_1_primeira-liga":"Primeira Liga","BEL_1_pro-league":"Belgian Pro League",
+      "TUR_1_super-lig":"Süper Lig","GRE_1_super-league":"Super League Greece",
+      "AUT_1_bundesliga":"Austrian Bundesliga","SUI_1_super-league":"Swiss Super League",
+      "DEN_1_superliga":"Danish Superliga","SCO_1_premiership":"Scottish Premiership",
+      "CZE_1_chance-liga":"Czech First League","CRO_1_hnl":"Croatian HNL",
+      "POL_1_ekstraklasa":"Polish Ekstraklasa","ROU_1_liga-1":"Romanian Liga 1",
+      "UKR_1_premier-league":"Ukrainian Premier League",
+      "UEFA_1_champions-league":"UEFA Champions League","UEFA_1_europa-league":"UEFA Europa League",
+      "UEFA_1_conference-league":"UEFA Conference League"
+    }
+    fixtures=[]; results=[]; downloaded=0
+    for code,name in leagues.items():
+      for kind,target in (("fixtures",fixtures),("results",results)):
+        url=f"https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/{code}/{kind}_2627.csv"
+        try: rows=list(csv.DictReader(io.StringIO(get_text(url))))
+        except Exception as e: print("OpenMatchday skip",code,kind,str(e)); continue
+        downloaded+=1
+        for row in rows:
+          try: d=date.fromisoformat((row.get("date") or "")[:10])
+          except Exception: continue
+          h=(row.get("home") or "").strip(); a=(row.get("away") or "").strip()
+          if not h or not a: continue
+          if kind=="fixtures" and TODAY <= d <= END:
+            target.append({"date":d.isoformat(),"time":row.get("time",""),"home":h,"away":a,"competition":name,"source":"Open Matchday"})
+          elif kind=="results" and TODAY-timedelta(days=540) <= d < TODAY:
+            target.append({"date":d.isoformat(),"home":h,"away":a,"competition":name,
+              "homeGoals":row.get("ft_home") or None,"awayGoals":row.get("ft_away") or None,
+              "halfHome":row.get("ht_home") or None,"halfAway":row.get("ht_away") or None,
+              "cornersHome":row.get("home_corners") or None,"cornersAway":row.get("away_corners") or None,
+              "yellowHome":row.get("home_yellow") or None,"yellowAway":row.get("away_yellow") or None,
+              "shotsHome":row.get("home_shots") or None,"shotsAway":row.get("away_shots") or None,
+              "source":row.get("source") or "Open Matchday"})
+    return fixtures,results,downloaded
+
+def fetch_api_football():
+    key=os.getenv("API_FOOTBALL_KEY") or os.getenv("APISPORTS_KEY")
+    if not key: return [],[],[]
+    base="https://v3.football.api-sports.io"
+    headers={"x-apisports-key":key}
+    q=urllib.parse.urlencode({"from":TODAY.isoformat(),"to":END.isoformat(),"timezone":"Europe/Bucharest"})
+    payload=get_json(base+"/fixtures?"+q,headers)
+    fixtures=[]; odds=[]; predictions=[]
+    for item in payload.get("response",[]):
+      fx=item.get("fixture",{}); teams=item.get("teams",{}); league=item.get("league",{})
+      home=(teams.get("home") or {}).get("name"); away=(teams.get("away") or {}).get("name")
+      if not home or not away: continue
+      dt=fx.get("date","")
+      fixtures.append({"date":dt[:10],"time":dt[11:16],"home":home,"away":away,
+        "competition":league.get("name",""),"fixtureId":fx.get("id"),"source":"API-Football"})
+    # One odds request per date keeps within the free quota; retain every supplied market.
+    for day in range(8):
+      d=(TODAY+timedelta(days=day)).isoformat()
+      try:
+        data=get_json(base+"/odds?"+urllib.parse.urlencode({"date":d}),headers)
+        for row in data.get("response",[]):
+          fx=row.get("fixture",{}); teams=row.get("teams",{})
+          home=(teams.get("home") or {}).get("name"); away=(teams.get("away") or {}).get("name")
+          for book in row.get("bookmakers",[]):
+            for market in book.get("bets",[]):
+              for value in market.get("values",[]):
+                odd=safe_float(value.get("odd"))
+                if odd and odd>1:
+                  odds.append({"date":d,"home":home,"away":away,"market":market.get("name"),
+                    "selection":value.get("value"),"odds":odd,"bookmaker":book.get("name"),
+                    "source":"API-Football"})
+      except Exception as e: print("API-Football odds skip",d,str(e))
+    return fixtures,odds,predictions
+
+def fetch_therundown():
+    key=os.getenv("THERUNDOWN_API_KEY")
+    if not key: return [],[]
+    sports=[(10,"MLS"),(11,"Premier League"),(12,"Ligue 1"),(13,"Bundesliga"),
+            (14,"La Liga"),(15,"Serie A"),(16,"Champions League"),(33,"Europa League")]
+    events=[]; odds=[]
+    for sport_id,league in sports:
+      for offset in range(8):
+        d=(TODAY+timedelta(days=offset)).isoformat()
+        url=f"https://therundown.io/api/v2/sports/{sport_id}/events/{d}"
+        try:
+          payload=get_json(url,{"X-TheRundown-Key":key})
+          for ev in payload.get("events",[]):
+            teams=ev.get("teams",[])
+            home=next((x.get("name") for x in teams if not x.get("is_away")),None)
+            away=next((x.get("name") for x in teams if x.get("is_away")),None)
+            if not home or not away: continue
+            events.append({"date":d,"home":home,"away":away,"competition":league,
+                           "eventId":ev.get("event_id"),"source":"TheRundown"})
+            for market in ev.get("markets",[]):
+              for part in market.get("participants",[]):
+                price=part.get("price")
+                dec=decimal_odds(price)
+                prob=american_to_prob(price) if dec and dec>10 else (1/dec if dec else None)
+                if dec and dec>1 and dec<100 and prob:
+                  odds.append({"date":d,"home":home,"away":away,
+                    "market":market.get("name") or str(market.get("market_id")),
+                    "selection":part.get("name") or part.get("participant_name") or "",
+                    "odds":round(dec,4),"impliedProbability":prob,
+                    "bookmaker":part.get("affiliate_name") or part.get("affiliate_id"),
+                    "source":"TheRundown"})
+        except Exception as e: print("TheRundown skip",sport_id,d,str(e))
+        time.sleep(1.05) # Free tier is limited to 1 request/second.
+    return events,odds
+
+def build_ticket(fixtures, odds):
+    # Keep only verified, priced selections. No synthetic markets or fabricated odds.
+    bymatch={}
+    for o in odds:
+      if not o.get("home") or not o.get("away") or not o.get("odds"): continue
+      key=(o["date"],o["home"].casefold(),o["away"].casefold())
+      p=o.get("impliedProbability")
+      if not p: p=1/float(o["odds"])
+      # Bookmaker margin is not removed without the complete market; conservative haircut.
+      p=max(0.01,min(0.99,p*0.97))
+      row={**o,"estimatedProbability":round(p,5)}
+      bymatch.setdefault(key,[]).append(row)
+    candidates=[]
+    for f in fixtures:
+      key=(f["date"],f["home"].casefold(),f["away"].casefold())
+      for o in bymatch.get(key,[]):
+        if o["estimatedProbability"]>=0.72:
+          candidates.append({**o,"competition":f.get("competition") or o.get("competition"),
+            "home":f["home"],"away":f["away"]})
+    # One selection per match; choose highest estimated probability. Then choose 12-15.
+    best={}
+    for c in candidates:
+      k=(c["date"],c["home"].casefold(),c["away"].casefold())
+      if k not in best or c["estimatedProbability"]>best[k]["estimatedProbability"]: best[k]=c
+    ordered=sorted(best.values(),key=lambda x:(-x["estimatedProbability"],x["date"]))
+    ticket=ordered[:15] if len(ordered)>=12 else []
+    joint=math.prod(x["estimatedProbability"] for x in ticket) if ticket else None
+    return {"createdAt":datetime.now(timezone.utc).isoformat(),"status":"candidate" if ticket else "insufficient_verified_selections",
+      "requiredSelections":"12-15","selections":ticket,
+      "estimatedJointProbability":round(joint,6) if joint is not None else None,
+      "note":"Estimare orientativă din prețuri de piață ajustate conservator; selecțiile nu sunt independente în mod garantat. Nu este promisiune de câștig."}
+
+def main():
+    old={}
+    hist_path=DATA/"learning-history.json"
+    if hist_path.exists():
+      try: old=json.loads(hist_path.read_text(encoding="utf-8"))
+      except Exception: old={}
+    om_f,results,om_count=fetch_open_matchday()
+    api_f,api_odds,_=fetch_api_football()
+    tr_f,tr_odds=fetch_therundown()
+    # Deduplicate fixtures by date/home/away, prefer richer API fixture details.
+    fixtures={}
+    for f in om_f+tr_f+api_f:
+      k=(f["date"],f["home"].casefold(),f["away"].casefold())
+      fixtures[k]={**fixtures.get(k,{}),**f}
+    odds=api_odds+tr_odds
+    ticket=build_ticket(list(fixtures.values()),odds)
+    # Resolve yesterday's previous ticket from actual final scores in the public results feed.
+    results_map={(r["date"],r["home"].casefold(),r["away"].casefold()):r for r in results}
+    previous=old.get("currentTicket",{})
+    settled=[]
+    for p in previous.get("selections",[]):
+      k=(p.get("date"),p.get("home","").casefold(),p.get("away","").casefold())
+      r=results_map.get(k)
+      if r and r.get("homeGoals") is not None and r.get("awayGoals") is not None:
+        # Market outcome mapping is deliberately limited to exact, safely interpretable markets.
+        market=(p.get("market") or "").lower(); selection=(p.get("selection") or "").lower()
+        hg=int(r["homeGoals"]); ag=int(r["awayGoals"])
+        outcome=None
+        if "moneyline" in market or market in ("1x2","match winner"):
+          outcome=("home" in selection and hg>ag) or ("away" in selection and ag>hg) or ("draw" in selection and hg==ag)
+        elif "total" in market and ("over" in selection or "under" in selection):
+          total=hg+ag
+          try:
+            line=float(''.join(ch for ch in selection if ch.isdigit() or ch=='.'))
+            outcome= total>line if "over" in selection else total<line
+          except Exception: pass
+        if outcome is not None: settled.append({"match":p.get("home")+" - "+p.get("away"),"market":p.get("market"),"won":bool(outcome)})
+    history=old.get("history",[])+([{"date":TODAY.isoformat(),"settled":settled}] if settled else [])
+    history=history[-365:]
+    payload={"generatedAt":datetime.now(timezone.utc).isoformat(),"window":{"from":TODAY.isoformat(),"to":END.isoformat()},
+      "sources":{"Open Matchday":{"fixtures":len(om_f),"results":len(results),"competitionsDownloaded":om_count},
+       "API-Football":{"enabled":bool(os.getenv("API_FOOTBALL_KEY") or os.getenv("APISPORTS_KEY")),"fixtures":len(api_f),"odds":len(api_odds)},
+       "TheRundown":{"enabled":bool(os.getenv("THERUNDOWN_API_KEY")),"fixtures":len(tr_f),"odds":len(tr_odds)}},
+      "fixtures":sorted(fixtures.values(),key=lambda x:(x["date"],x.get("time",""))),
+      "results":results,"odds":odds,"ticket":ticket,"learning":{"settledSelections":settled,"history":history}}
+    (DATA/"football-data.json").write_text(json.dumps(payload,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
+    (DATA/"learning-history.json").write_text(json.dumps({"history":history,"currentTicket":ticket},ensure_ascii=False,indent=2),encoding="utf-8")
+    print("Fixtures",len(fixtures),"results",len(results),"odds",len(odds),"ticket legs",len(ticket["selections"]),"joint",ticket["estimatedJointProbability"])
+if __name__=="__main__": main()
