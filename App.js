@@ -28,7 +28,7 @@ const dateLabel = (v) => {
 };
 const timeLabel = (v) => v ? String(v).slice(0,5) : 'ora TBA';
 const same = (a,b) => String(a||'').trim().toLowerCase() === String(b||'').trim().toLowerCase();
-const pct = (v) => Number.isFinite(Number(v)) ? (Number(v)*100).toFixed(1)+'%' : '—';
+const pct = (v) => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '—' : (Number(v)*100).toFixed(1)+'%';
 
 function Pill({children,color=C.blue,soft}) {
   return <View style={[s.pill,{borderColor:color+'77',backgroundColor:soft||color+'18'}]}>
@@ -226,7 +226,7 @@ export default function App() {
           <Text style={s.mutedText}>implicit {pct(o.impliedProbability || (o.odds ? 1/Number(o.odds) : null))}</Text>
         </View>
       </View>) : <Empty title="Nu există cote publicate pentru acest meci" detail="Statistica și cotele apar numai când furnizorii le livrează. Verifică din nou mai târziu."/>}
-      <TouchableOpacity onPress={()=>setSelected(null)} style={s.secondaryButton}><Text style={s.secondaryText}>ÎNAPOI LA LISTA MECIURILOR</Text></TouchableOpacity>
+      <TouchableOpacity onPress={()=>{setSelected(null);setTab('matches');}} style={s.secondaryButton}><Text style={s.secondaryText}>ÎNAPOI LA LISTA MECIURILOR</Text></TouchableOpacity>
     </> : <>
       <Empty title="Selectează un meci" detail="Intră în Calendar meciuri și apasă pe meciul pe care vrei să îl analizezi."/>
       <TouchableOpacity style={s.primaryButtonWide} onPress={()=>setTab('matches')}><Text style={s.primaryButtonText}>DESCHIDE MECIURILE</Text></TouchableOpacity>
