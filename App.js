@@ -242,7 +242,13 @@ export default function App() {
               <View style={{flex:1}}>
                 <Text style={s.sourceName}>{side==='home'?selected.home:selected.away}</Text>
                 <Text style={s.mutedText}>{p && p.items && p.items.length ? (p.items.length+' jucători cu statistici de sezon') : 'Statistici individuale încă indisponibile'}</Text>
-                {p && p.items ? p.items.slice(0,5).map((player,j)=><Text key={j} style={s.mutedText}>{player.name}: {player.goals||0} goluri · {player.assists||0} assist · {player.minutes||0} min</Text>) : null}
+                {p && p.items ? p.items.slice(0,5).map((player,j)=><Text key={'s'+j} style={s.mutedText}>{player.name}: {player.goals||0} goluri · {player.assists||0} assist · {player.minutes||0} min în sezon</Text>) : null}
+                {p && p.recentItems ? p.recentItems.slice(0,5).map((player,j)=>{
+                  const goals=(player.matches||[]).reduce((a,m)=>a+(Number(m.goals)||0),0);
+                  const assists=(player.matches||[]).reduce((a,m)=>a+(Number(m.assists)||0),0);
+                  const minutes=(player.matches||[]).reduce((a,m)=>a+(Number(m.minutes)||0),0);
+                  return <Text key={'r'+j} style={s.mutedText}>{player.name}: ultimele meciuri · {goals} goluri · {assists} assist · {minutes} min</Text>;
+                }) : null}
               </View>
             </View>;
           })}
