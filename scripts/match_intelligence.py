@@ -102,7 +102,12 @@ def market_matches(code,name,selection):
     if code=="BTTS": return "both teams score" in name or "both teams to score" in name
     if code in ("HOME_GOALS","AWAY_GOALS"): return ("team total" in name or "team goals" in name) and (("home" in selection) if code=="HOME_GOALS" else ("away" in selection))
     if code.endswith("CLEAN_SHEET"): return "clean sheet" in name and (("home" in selection) if code.startswith("HOME") else ("away" in selection))
-    if code.startswith("HT_"): return ("half" in name or "1st half" in name or "first half" in name) and (code=="HT_1X2" or code=="HT_DOUBLE_CHANCE" and "double chance" in name or code=="HT_BTTS" and "both teams" in name or code.startswith("HT_TOTAL") and any(x in name for x in ("over/under","total goals")) and code.split("_")[-1].replace("_",".") in selection)
+    if code=="HT_1X2": return ("half" in name or "1st half" in name or "first half" in name) and any(x in name for x in ("match winner","result","1x2"))
+    if code=="HT_DOUBLE_CHANCE": return ("half" in name or "1st half" in name or "first half" in name) and "double chance" in name
+    if code=="HT_BTTS": return ("half" in name or "1st half" in name or "first half" in name) and "both teams" in name
+    if code.startswith("HT_TOTAL_"):
+        line=code.replace("HT_TOTAL_","").replace("_",".")
+        return ("half" in name or "1st half" in name or "first half" in name) and any(x in name for x in ("over/under","total goals")) and line in selection
     if code=="HT_FT": return "half time/full time" in name or "ht/ft" in name
     if code in ("GOAL_FIRST","GOAL_LAST"): return ("first goal" if code=="GOAL_FIRST" else "last goal") in name
     if code=="EXACT_GOALS": return "exact goals" in name or "total goals exact" in name
