@@ -1,5 +1,10 @@
 name: Refresh per-match football intelligence
 on:
+  push:
+    branches: [AI-Hub]
+    paths:
+      - 'scripts/match_intelligence.py'
+      - '.github/workflows/match-intelligence.yml'
   schedule:
     - cron: '0 */6 * * *'
   workflow_dispatch:
@@ -19,6 +24,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Validate Python syntax
+        run: python -m py_compile scripts/match_intelligence.py
       - name: Refresh team form, player stats, injuries and market coverage
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
