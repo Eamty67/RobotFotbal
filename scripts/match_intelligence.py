@@ -225,9 +225,8 @@ def main():
                 tid=str(f.get(side+"TeamId") or "")
                 if tid in recent_by_team:
                     target=analyses[key]["players"].setdefault(side,{"status":"recent_match_performance","items":[]})
-                    for player in recent_by_team[tid].values():
-                        target["items"].append(player)
-                    target["status"]="recent_match_performance"
+                    target["recentItems"]=list(recent_by_team[tid].values())
+                    target["recentStatus"]="last_two_completed_matches"
         # Injury/suspension feed supports batching up to 20 fixture IDs.
         ids=[str(f.get("fixtureId")) for f in fixtures if f.get("fixtureId")]
         if ids:
