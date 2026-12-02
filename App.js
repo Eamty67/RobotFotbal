@@ -17,7 +17,7 @@ const TABS = [
   {id:'matches', label:'Meciuri', icon:'⚽'},
   {id:'ai', label:'AI HUB', icon:'✦'},
   {id:'history', label:'Istoric', icon:'◷'},
-  {id:'settings', label:'Setări', icon:'⚙'}
+  {id:'settings', label:'API / Setări', icon:'⚙'}
 ];
 const dayKey = (d) => {
   const x = d || new Date();
