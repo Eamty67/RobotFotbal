@@ -125,6 +125,8 @@ export default function App() {
   function oddsFor(m) {
     return odds.filter(o => o.date === m.date && same(o.home,m.home) && same(o.away,m.away));
   }
+  const selectedIntel = selected && feed && feed.matchIntelligence
+    ? feed.matchIntelligence[String(selected.date)+'|'+selected.home+'|'+selected.away] : null;
 
   const header = <View style={s.header}>
     <View style={s.brandLine}>
@@ -215,6 +217,52 @@ export default function App() {
         </View>
         <Text style={s.mutedText}>Sursă program: {selected.source || 'neprecizată'}</Text>
       </Panel>
+      {selectedIntel ? <>
+        <SectionTitle title="Forma echipelor" />
+        <View style={s.statsGrid}>
+          {[
+            {name:selected.home,form:selectedIntel.teamForm && selectedIntel.teamForm.home},
+            {name:selected.away,form:selectedIntel.teamForm && selectedIntel.teamForm.away}
+          ].map((x,i)=><Panel key={i} style={{flex:1}}>
+            <Text style={s.sourceName} numberOfLines={1}>{x.name}</Text>
+            <Text style={s.statValue}>{x.form && x.form.matches ? (x.form.wins+'V · '+x.form.draws+'E · '+x.form.losses+'Î') : '—'}</Text>
+            <Text style={s.mutedText}>{x.form && x.form.matches ? ('Ultime '+x.form.matches+' meciuri · goluri '+x.form.goalsFor+':'+x.form.goalsAgainst) : 'Istoric insuficient'}</Text>
+            <Text style={s.mutedText}>{x.form && x.form.matches ? ('Peste 2.5: '+x.form.over25+'/'+x.form.matches+' · BTTS: '+x.form.btts+'/'+x.form.matches) : 'Așteptăm rezultate istorice'}</Text>
+          </Panel>)}
+        </View>
+        <SectionTitle title="Istoric direct" />
+        <Panel>
+          <Text style={s.bodyText}>{selectedIntel.headToHead && selectedIntel.headToHead.matches ? (selectedIntel.headToHead.matches+' confruntări · '+selectedIntel.headToHead.homeWins+' victorii gazde · '+selectedIntel.headToHead.draws+' egaluri · '+selectedIntel.headToHead.awayWins+' victorii oaspeți') : 'Nu există suficiente confruntări directe în baza de date.'}</Text>
+        </Panel>
+        <SectionTitle title="Lot, jucători și indisponibilități" />
+        <Panel>
+          {['home','away'].map(side=>{
+            const p=selectedIntel.players && selectedIntel.players[side];
+            return <View key={side} style={s.sourceLine}>
+              <View style={{flex:1}}>
+                <Text style={s.sourceName}>{side==='home'?selected.home:selected.away}</Text>
+                <Text style={s.mutedText}>{p && p.items && p.items.length ? (p.items.length+' jucători cu statistici de sezon') : 'Statistici individuale încă indisponibile'}</Text>
+                {p && p.items ? p.items.slice(0,5).map((player,j)=><Text key={j} style={s.mutedText}>{player.name}: {player.goals||0} goluri · {player.assists||0} assist · {player.minutes||0} min</Text>) : null}
+              </View>
+            </View>;
+          })}
+          <Text style={s.bodyText}>Indisponibilități: {selectedIntel.injuries && selectedIntel.injuries.items && selectedIntel.injuries.items.length ? selectedIntel.injuries.items.map(x=>x.player+' ('+x.reason+')').join(', ') : 'Nu există confirmări în feed-ul disponibil; absența datelor nu înseamnă că lotul este complet.'}</Text>
+        </Panel>
+        <SectionTitle title={'Verificare piețe · '+selectedIntel.marketCount+' categorii'} />
+        <Panel>
+          <View style={s.marketLegend}>
+            <Pill color={C.green}>{selectedIntel.oddsAvailableMarkets||0} cu cote</Pill>
+            <Pill color={C.amber}>{Math.max(0,(selectedIntel.marketCount||0)-(selectedIntel.oddsAvailableMarkets||0))} fără cote în feed</Pill>
+          </View>
+          {(selectedIntel.markets||[]).map((m,i)=><View key={m.code||i} style={s.marketLine}>
+            <View style={{flex:1}}>
+              <Text style={s.oddsMarket}>{i+1}. {m.name}</Text>
+              {m.offers && m.offers.length ? <Text style={s.mutedText} numberOfLines={2}>{m.offers.slice(0,3).map(o=>o.selection+': '+o.odds).join(' · ')}</Text> : <Text style={s.mutedText}>Nu a fost găsită cotă în sursele gratuite disponibile</Text>}
+            </View>
+            <Pill color={m.status==='odds_available'?C.green:C.amber}>{m.status==='odds_available'?'COTE':'LIPSĂ'}</Pill>
+          </View>)}
+        </Panel>
+      </> : <Empty title="Analiza extinsă se încarcă" detail="Forma, jucătorii și cele 45 de categorii de piețe apar după următoarea actualizare a motorului de date."/>}
       <SectionTitle title="Cote disponibile" />
       {oddsFor(selected).length ? oddsFor(selected).map((o,i)=><View key={i} style={s.oddsRow}>
         <View style={{flex:1}}>
@@ -368,6 +416,8 @@ const s = StyleSheet.create({
   detailTeam:{flex:1,fontSize:17,color:C.white,fontWeight:'900',textAlign:'center'},
   detailVs:{fontSize:11,color:C.amber,fontWeight:'900'},
   oddsRow:{flexDirection:'row',alignItems:'center',paddingVertical:11,paddingHorizontal:12,backgroundColor:C.surface,borderRadius:12,borderWidth:1,borderColor:C.line,gap:10},
+  marketLegend:{flexDirection:'row',gap:7,flexWrap:'wrap'},
+  marketLine:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:9,borderBottomWidth:1,borderBottomColor:C.line},
   oddsMarket:{fontSize:12,color:C.white,fontWeight:'900'},
   oddsRight:{alignItems:'flex-end'},
   oddsPrice:{fontSize:18,color:C.green,fontWeight:'900'},
