@@ -88,22 +88,51 @@ def market_index(odds, fixture):
             found.setdefault(key,[]).append(o)
     return found
 
+def market_matches(code,name,selection):
+    name=name.casefold(); selection=selection.casefold()
+    combined=name+" "+selection
+    if code=="1X2": return any(x in name for x in ("match winner","1x2","fulltime result","full time result"))
+    if code=="DOUBLE_CHANCE": return "double chance" in name
+    if code=="DRAW_NO_BET": return "draw no bet" in name
+    if code=="ASIAN_HANDICAP": return "asian handicap" in name
+    if code=="EUROPEAN_HANDICAP": return "european handicap" in name
+    if code.startswith("TOTAL_GOALS_"):
+        line=code.replace("TOTAL_GOALS_","").replace("_",".")
+        return any(x in name for x in ("over/under","goals over","total goals")) and line in selection
+    if code=="BTTS": return "both teams score" in name or "both teams to score" in name
+    if code in ("HOME_GOALS","AWAY_GOALS"): return ("team total" in name or "team goals" in name) and (("home" in selection) if code=="HOME_GOALS" else ("away" in selection))
+    if code.endswith("CLEAN_SHEET"): return "clean sheet" in name and (("home" in selection) if code.startswith("HOME") else ("away" in selection))
+    if code.startswith("HT_"): return ("half" in name or "1st half" in name or "first half" in name) and (code=="HT_1X2" or code=="HT_DOUBLE_CHANCE" and "double chance" in name or code=="HT_BTTS" and "both teams" in name or code.startswith("HT_TOTAL") and any(x in name for x in ("over/under","total goals")) and code.split("_")[-1].replace("_",".") in selection)
+    if code=="HT_FT": return "half time/full time" in name or "ht/ft" in name
+    if code in ("GOAL_FIRST","GOAL_LAST"): return ("first goal" if code=="GOAL_FIRST" else "last goal") in name
+    if code=="EXACT_GOALS": return "exact goals" in name or "total goals exact" in name
+    if code=="GOAL_INTERVAL": return "goal range" in name or "goals interval" in name
+    if code.startswith("CORNERS_TOTAL_"):
+        line=code.replace("CORNERS_TOTAL_","").replace("_",".")
+        return "corner" in name and any(x in name for x in ("over/under","total")) and line in selection
+    if code in ("HOME_CORNERS","AWAY_CORNERS"): return "team corners" in name and (("home" in selection) if code=="HOME_CORNERS" else ("away" in selection))
+    if code=="CORNERS_HT": return "corner" in name and ("half" in name or "1st half" in name)
+    if code.startswith("CARDS_TOTAL_"):
+        line=code.replace("CARDS_TOTAL_","").replace("_",".")
+        return any(x in name for x in ("card","booking")) and any(x in name for x in ("over/under","total")) and line in selection
+    if code in ("HOME_CARDS","AWAY_CARDS"): return ("team cards" in name or "team bookings" in name) and (("home" in selection) if code=="HOME_CARDS" else ("away" in selection))
+    if code=="RED_CARD": return "red card" in name
+    if code=="PLAYER_TO_SCORE": return "player" in name and any(x in name for x in ("score","goalscorer"))
+    if code=="PLAYER_SHOTS": return "player" in name and "shot" in name and "target" not in name
+    if code=="PLAYER_SHOTS_ON_TARGET": return "player" in name and ("shot on target" in name or "shots on target" in name)
+    if code=="PLAYER_ASSISTS": return "player" in name and "assist" in name
+    if code=="PLAYER_CARDS": return "player" in name and "card" in name
+    if code=="OFFSIDES_TOTAL": return "offside" in name
+    if code=="SAVES_TOTAL": return "save" in name and ("total" in name or "over/under" in name)
+    if code=="PENALTY_AWARDED": return "penalty" in name and ("awarded" in name or "to be awarded" in name)
+    if code=="WIN_TO_NIL": return "win to nil" in name
+    return False
+
 def match_markets(odds_map):
+    flat=[(name,row) for name,rows in odds_map.items() for row in rows]
     out=[]
     for code,label in MARKETS:
-        matches=[]
-        needles={
-          "1X2":["match winner","1x2","fulltime result","full time result"],
-          "DOUBLE_CHANCE":["double chance"],"DRAW_NO_BET":["draw no bet"],
-          "ASIAN_HANDICAP":["asian handicap"],"EUROPEAN_HANDICAP":["european handicap"],
-          "BTTS":["both teams score","both teams to score"],
-          "TOTAL_GOALS_0_5":["over/under","goals over/under","total goals"],
-          "CORNERS_TOTAL_8_5":["corners"],"CARDS_TOTAL_3_5":["cards","bookings"],
-          "HT_1X2":["first half result","half time result"],"PLAYER_TO_SCORE":["player to score","anytime goalscorer"],
-          "PLAYER_SHOTS":["player shots"],"PLAYER_ASSISTS":["player assists"],"PLAYER_CARDS":["player cards"]
-        }.get(code,[])
-        for name,rows in odds_map.items():
-            if any(k in name for k in needles): matches.extend(rows)
+        matches=[row for name,row in flat if market_matches(code,name,str(row.get("selection","")))]
         if matches:
             out.append({"code":code,"name":label,"status":"odds_available",
               "offers":[{"selection":x.get("selection"),"odds":x.get("odds"),
