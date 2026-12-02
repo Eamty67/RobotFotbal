@@ -1,45 +1,396 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {SafeAreaView, ScrollView, View, Text, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, Linking, RefreshControl} from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, {useEffect, useMemo, useState, useCallback} from 'react';
+import {
+  SafeAreaView, ScrollView, View, Text, TouchableOpacity, TextInput,
+  StyleSheet, RefreshControl, StatusBar
+} from 'react-native';
 
-const FEED='https://raw.githubusercontent.com/Eamty67/RobotFotbal/AI-Hub/data/football-data.json';
-const STORE='ai_hub_learning_v1';
-const C={bg:'#080d18',panel:'#111b2c',panel2:'#17243a',line:'#273751',white:'#f4f7ff',muted:'#91a2bc',green:'#26d98a',blue:'#6eaeff',gold:'#ffc66d',red:'#ff7382'};
-const TABS=[['home','⌂','PANOU'],['today','◷','AZI'],['week','▦','3–7 ZILE'],['popular','↗','POPULAR'],['markets','◇','PIEȚE'],['analysis','⌕','ANALIZĂ'],['ai','✦','AI SELECT'],['manual','＋','MANUAL'],['learning','↻','ÎNVĂȚARE']];
-const SOURCES=[['Open Matchday','Program, rezultate și statistici istorice CSV, actualizare zilnică','https://github.com/oladeeayo/open-matchday'],['FootballStats','Program, rezultate, statistici și cote 1X2 publicate pe site','https://football-stats.co.uk/'],['Footiqo','Statistici goluri, cornere, cartonașe, BTTS, xG și cote de deschidere pentru piețele afișate','https://footiqo.com/']];
-const MARKETS=['1X2','Dublă șansă','Șansă egală','Peste/Sub goluri 0.5–4.5','Ambele marchează','Goluri echipă','Pauză 1X2','Pauză/Final','Gol în repriza 1/2','Cornere total','Cornere echipă','Cartonașe total','Cartonașe echipă','Șuturi / șuturi pe poartă','Faulturi','Marcator / jucător (doar dacă există sursă)'];
-const fmtDate=v=>{if(!v)return 'Dată neconfirmată';const d=new Date(v+'T12:00:00');return isNaN(d)?v:d.toLocaleDateString('ro-RO',{day:'2-digit',month:'2-digit'})};
-const Card=({children,style})=><View style={[s.card,style]}>{children}</View>;
-const Tag=({children,color=C.blue})=><View style={[s.tag,{borderColor:color+'77',backgroundColor:color+'18'}]}><Text style={{color,fontSize:9,fontWeight:'900'}}>{children}</Text></View>;
-const Button=({title,onPress,outline=false})=><TouchableOpacity onPress={onPress} style={[s.button,outline&&s.outline]}><Text style={[s.buttonText,outline&&{color:C.white}]}>{title}</Text></TouchableOpacity>;
-export default function App(){
- const [tab,setTab]=useState('home'),[feed,setFeed]=useState(null),[busy,setBusy]=useState(false),[range,setRange]=useState(7);
- const [learning,setLearning]=useState({picks:[],history:[],correct:0,wrong:0,updated:null});
- const [home,setHome]=useState(''),[away,setAway]=useState(''),[pick,setPick]=useState('Peste 1.5 goluri'),[price,setPrice]=useState('1.30');
- useEffect(()=>{AsyncStorage.getItem(STORE).then(v=>{if(v)try{setLearning(JSON.parse(v))}catch(e){}});refresh()},[]);
- useEffect(()=>{AsyncStorage.setItem(STORE,JSON.stringify(learning)).catch(()=>{})},[learning]);
- async function refresh(){setBusy(true);try{const r=await fetch(FEED+'?v='+Date.now());if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();setFeed(j)}catch(e){setFeed(v=>v||{fixtures:[],results:[],generatedAt:null,error:String(e)})}finally{setBusy(false)}}
- const today=new Date();today.setHours(0,0,0,0);
- const upcoming=useMemo(()=>{const arr=feed?.fixtures||[];return arr.filter(m=>{const d=new Date((m.date||'')+'T12:00:00');const days=Math.round((d-today)/86400000);return days>=0&&days<=range}).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))},[feed,range]);
- const todayMatches=upcoming.filter(m=>m.date===today.toISOString().slice(0,10));
- const accuracy=learning.correct+learning.wrong?learning.correct/(learning.correct+learning.wrong):null;
- function addPick(){const o=Number(price.replace(',','.'));if(!home.trim()||!away.trim()||!Number.isFinite(o)||o<1.01)return;setLearning(v=>({...v,picks:[{id:String(Date.now()),home,away,market:pick,odds:o,status:'pending',created:new Date().toISOString()},...v.picks]}));setHome('');setAway('')}
- function settle(id,status){const p=learning.picks.find(x=>x.id===id);if(!p)return;setLearning(v=>({...v,picks:v.picks.filter(x=>x.id!==id),history:[{...p,status,settled:new Date().toISOString()},...v.history],correct:v.correct+(status==='won'?1:0),wrong:v.wrong+(status==='lost'?1:0)}))}
- const header=<><View style={s.header}><View><Text style={s.brand}>AI <Text style={{color:C.green}}>HUB</Text> FOTBAL</Text><Text style={s.subtitle}>FOOTBALL INTELLIGENCE · FREE WEB DATA</Text></View><Tag color={feed?.generatedAt?C.green:C.gold}>{feed?.generatedAt?'DATE ACTUALIZATE':'AȘTEAPTĂ DATE'}</Tag></View><ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.nav}>{TABS.map(t=><TouchableOpacity key={t[0]} onPress={()=>setTab(t[0])} style={[s.navItem,tab===t[0]&&s.active]}><Text style={{fontSize:15,color:tab===t[0]?C.green:C.muted}}>{t[1]}</Text><Text style={[s.navText,tab===t[0]&&{color:C.green}]}>{t[2]}</Text></TouchableOpacity>)}</ScrollView></>;
- const heading=TABS.find(x=>x[0]===tab)?.[2]||'AI HUB';
- const matchList=arr=>arr.length?arr.map((m,i)=><Card key={(m.competition||'')+m.date+m.home+m.away}><View style={s.row}><Tag>{m.competition||'COMPETIȚIE'}</Tag><Text style={s.small}>{fmtDate(m.date)} {m.time||''}</Text></View><Text style={s.match}>{m.home} <Text style={{color:C.green}}>VS</Text> {m.away}</Text><Text style={s.small}>Sursă: Open Matchday · program, fără cote atașate</Text></Card>):<Card><Text style={s.body}>Nu există meciuri confirmate în intervalul selectat sau sursa nu a publicat încă programul.</Text></Card>;
- return <SafeAreaView style={s.root}>{header}<ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={busy} onRefresh={refresh} tintColor={C.green}/>}>
-  <View style={s.pageTitle}><View><Text style={s.eyebrow}>CENTRU DE ANALIZĂ</Text><Text style={s.title}>{heading}</Text></View><TouchableOpacity onPress={refresh}><Text style={{color:C.green,fontWeight:'900'}}>↻ ACTUALIZEAZĂ</Text></TouchableOpacity></View>
-  {tab==='home'&&<><View style={s.stats}><Card style={s.stat}><Text style={s.small}>MECIURI ÎN 7 ZILE</Text><Text style={s.number}>{(feed?.fixtures||[]).length}</Text></Card><Card style={s.stat}><Text style={s.small}>PREDICȚII EVALUATE</Text><Text style={s.number}>{learning.correct+learning.wrong}</Text></Card><Card style={s.stat}><Text style={s.small}>ACURATEȚE</Text><Text style={[s.number,{color:C.green}]}>{accuracy===null?'—':(accuracy*100).toFixed(1)+'%'}</Text></Card></View><Card><Text style={s.cardTitle}>Conectare la date publice</Text><Text style={s.body}>Aplicația citește programul și rezultatele dintr-un fișier actualizat automat zilnic în GitHub Actions. Apasă actualizează pentru a prelua ultima versiune.</Text><Button title={busy?'SE ACTUALIZEAZĂ…':'DESCARCĂ DATELE NOI'} onPress={refresh}/><Text style={s.small}>Ultima publicare: {feed?.generatedAt?new Date(feed.generatedAt).toLocaleString('ro-RO'):'nu există încă un fișier publicat'}</Text></Card><Card><Text style={s.cardTitle}>Surse gratuite urmărite</Text>{SOURCES.map(x=><TouchableOpacity key={x[0]} onPress={()=>Linking.openURL(x[2])} style={s.source}><Text style={s.sourceTitle}>{x[0]} ↗</Text><Text style={s.body}>{x[1]}</Text></TouchableOpacity>)}</Card><Card><Text style={s.cardTitle}>Regula modelului</Text><Text style={s.body}>Nicio alegere nu este declarată perfectă. O predicție devine verde numai după ce există date suficiente, cote confirmate, o estimare calibrată și un istoric verificabil. Nu confundăm cota mică cu certitudinea.</Text></Card></>}
-  {tab==='today'&&<>{matchList(todayMatches)}</>}
-  {tab==='week'&&<><View style={s.row}><Text style={s.body}>Orizont de program</Text>{[3,5,7].map(n=><TouchableOpacity key={n} onPress={()=>setRange(n)} style={[s.range,range===n&&s.rangeOn]}><Text style={{color:range===n?C.green:C.muted,fontWeight:'900'}}>{n} ZILE</Text></TouchableOpacity>)}</View>{matchList(upcoming)}</>}
-  {tab==='popular'&&<Card><Text style={s.cardTitle}>Meciuri cele mai pariate</Text><Tag color={C.gold}>VOLUM REAL NEACCESIBIL GRATUIT ÎN SURSELE GĂSITE</Tag><Text style={s.body}>Nu vom ordona meciurile după numărul de știri sau după numărul piețelor și să pretindem că acestea sunt pariuri reale. Pentru clasament sunt necesare numărul de bilete sau procentul de bani/bilete pe fiecare selecție. Până când o sursă publică verificabilă oferă aceste date, secțiunea rămâne marcată ca indisponibilă.</Text></Card>}
-  {tab==='markets'&&<><Card><Text style={s.cardTitle}>Catalog de piețe urmărite</Text><Text style={s.body}>Acestea sunt categoriile pe care motorul le va căuta. Cota este afișată numai dacă sursa o furnizează, cu numele sursei și ora capturii.</Text>{MARKETS.map((m,i)=><View key={m} style={s.marketRow}><Text style={s.body}>{m}</Text><Tag color={i<6?C.green:C.gold}>{i<6?'SURSĂ DE VERIFICAT':'DISPONIBILITATE VARIABILĂ'}</Tag></View>)}</Card><Card><Text style={s.cardTitle}>Limita surselor free</Text><Text style={s.body}>FootballStats afișează cote 1X2; Footiqo declară cote de deschidere pentru 1X2, goluri și BTTS. Cornerele și cartonașele au statistici, dar nu am confirmat un flux complet gratuit de cote live pentru toate liniile. Nu vom completa golurile cu valori inventate.</Text></Card></>}
-  {tab==='analysis'&&<><Card><Text style={s.cardTitle}>Adaugă o selecție pentru urmărire</Text><Text style={s.body}>Înregistrează o predicție și cota observată. Aceste date intră în istoricul de evaluare.</Text><TextInput style={s.input} placeholder="Echipa gazdă" placeholderTextColor={C.muted} value={home} onChangeText={setHome}/><TextInput style={s.input} placeholder="Echipa oaspete" placeholderTextColor={C.muted} value={away} onChangeText={setAway}/><TextInput style={s.input} placeholder="Piață (ex. Peste 1.5)" placeholderTextColor={C.muted} value={pick} onChangeText={setPick}/><TextInput style={s.input} placeholder="Cotă observată" placeholderTextColor={C.muted} keyboardType="decimal-pad" value={price} onChangeText={setPrice}/><Button title="SALVEAZĂ PREDICȚIA" onPress={addPick}/></Card><Text style={s.section}>PREDICȚII ÎN AȘTEPTARE</Text>{learning.picks.map(p=><Card key={p.id}><Text style={s.match}>{p.home} – {p.away}</Text><Text style={s.body}>{p.market} · cotă {p.odds.toFixed(2)}</Text><View style={s.row}><Button title="VERDE · CORECT" onPress={()=>settle(p.id,'won')}/><Button title="ROȘU · GREȘIT" outline onPress={()=>settle(p.id,'lost')}/></View></Card>)}</>}
-   {tab==='ai'&&<><Card><Text style={s.cardTitle}>BILETUL ZILNIC AI · 12–15 MECIURI</Text><Tag color={feed?.ticket?.status==='candidate'?C.green:C.gold}>{feed?.ticket?.status==='candidate'?'BILET GENERAT DIN COTE VERIFICATE':'NU SUNT ÎNCĂ 12 SELECȚII VERIFICATE'}</Tag><Text style={s.body}>{feed?.ticket?.note||'Biletul apare după scanarea zilnică a surselor și verificarea cotelor.'}</Text><Text style={s.cardTitle}>Probabilitatea estimată a întregului bilet: {feed?.ticket?.estimatedJointProbability!=null?(feed.ticket.estimatedJointProbability*100).toFixed(2)+'%':'—'}</Text><Text style={s.small}>Nu este garanție. Probabilitățile selecțiilor se combină și pot fi corelate.</Text></Card>{(feed?.ticket?.selections||[]).map((p,i)=><Card key={p.eventId||p.date+p.home+p.away+p.market}><View style={s.row}><Tag color={C.green}>SELECȚIA {i+1}</Tag><Tag>{(p.estimatedProbability*100).toFixed(1)}% estimat</Tag></View><Text style={s.match}>{p.home} – {p.away}</Text><Text style={s.body}>{p.market}: {p.selection} · cotă {Number(p.odds).toFixed(2)}</Text><Text style={s.small}>{p.competition||''} · {p.date} · {p.bookmaker||'Sursă cote'} · {p.source}</Text></Card>)}</>}
-  {tab==='manual'&&<><Card><Text style={s.cardTitle}>Urmărire manuală</Text><Text style={s.body}>Adaugă selecții din pagina Analiză. Rezultatele rămân salvate local pe telefon.</Text><Button title="DESCHIDE ANALIZA" onPress={()=>setTab('analysis')} outline/></Card>{learning.picks.map(p=><Card key={p.id}><Text style={s.match}>{p.home} – {p.away}</Text><Text style={s.body}>{p.market} · {p.odds.toFixed(2)}</Text></Card>)}</>}
-  {tab==='learning'&&<><View style={s.stats}><Card style={s.stat}><Text style={s.small}>CORECTE</Text><Text style={[s.number,{color:C.green}]}>{learning.correct}</Text></Card><Card style={s.stat}><Text style={s.small}>GREȘITE</Text><Text style={[s.number,{color:C.red}]}>{learning.wrong}</Text></Card><Card style={s.stat}><Text style={s.small}>ACURATEȚE</Text><Text style={s.number}>{accuracy===null?'—':(accuracy*100).toFixed(1)+'%'}</Text></Card></View><Card><Text style={s.cardTitle}>Învățare și corectare</Text><Text style={s.body}>Rezultatele confirmate sunt salvate pe dispozitiv. În etapa următoare, acestea vor fi folosite pentru recalibrarea probabilităților pe fiecare piață și ligă. O predicție greșită nu se șterge; rămâne în istoric pentru analiză.</Text></Card>{learning.history.map(p=><Card key={p.id}><View style={s.row}><Text style={s.match}>{p.home} – {p.away}</Text><Tag color={p.status==='won'?C.green:C.red}>{p.status==='won'?'CORECT':'GREȘIT'}</Tag></View><Text style={s.body}>{p.market} · cotă {p.odds.toFixed(2)}</Text><Text style={s.small}>{new Date(p.settled).toLocaleString('ro-RO')}</Text></Card>)}</>}
-  <Text style={s.footer}>AI HUB FOTBAL · SURSE ATRIBUITE · FĂRĂ COTE INVENTATE</Text>
- </ScrollView></SafeAreaView>
+const FEED = 'https://raw.githubusercontent.com/Eamty67/RobotFotbal/AI-Hub/data/football-data.json';
+const C = {
+  bg:'#08111F', surface:'#101D30', surface2:'#172840', line:'#263B55',
+  white:'#F5F8FF', muted:'#9BAEC7', green:'#36E39A', greenDark:'#123D35',
+  blue:'#67B7FF', cyan:'#62E0E8', amber:'#FFC56B', red:'#FF7887',
+  purple:'#B59BFF'
+};
+const TABS = [
+  {id:'home', label:'Acasă', icon:'⌂'},
+  {id:'matches', label:'Meciuri', icon:'⚽'},
+  {id:'ai', label:'AI HUB', icon:'✦'},
+  {id:'history', label:'Istoric', icon:'◷'}
+];
+const dayKey = (d) => {
+  const x = d || new Date();
+  return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+};
+const dateLabel = (v) => {
+  if (!v) return 'Dată neconfirmată';
+  const d = new Date(v+'T12:00:00');
+  return isNaN(d.getTime()) ? v : d.toLocaleDateString('ro-RO',{weekday:'short',day:'2-digit',month:'short'});
+};
+const timeLabel = (v) => v ? String(v).slice(0,5) : 'ora TBA';
+const same = (a,b) => String(a||'').trim().toLowerCase() === String(b||'').trim().toLowerCase();
+const pct = (v) => Number.isFinite(Number(v)) ? (Number(v)*100).toFixed(1)+'%' : '—';
+
+function Pill({children,color=C.blue,soft}) {
+  return <View style={[s.pill,{borderColor:color+'77',backgroundColor:soft||color+'18'}]}>
+    <Text style={[s.pillText,{color}]}>{children}</Text>
+  </View>;
 }
-const s=StyleSheet.create({root:{flex:1,backgroundColor:C.bg},header:{paddingHorizontal:17,paddingTop:10,paddingBottom:13,flexDirection:'row',justifyContent:'space-between',alignItems:'center'},brand:{fontSize:24,fontWeight:'900',letterSpacing:1.5,color:C.white},subtitle:{fontSize:8,color:C.muted,letterSpacing:1.1,marginTop:3},nav:{maxHeight:57,flexGrow:0,borderTopWidth:1,borderBottomWidth:1,borderColor:C.line},navItem:{paddingHorizontal:12,paddingVertical:9,alignItems:'center',gap:3},active:{borderBottomWidth:2,borderBottomColor:C.green},navText:{fontSize:9,fontWeight:'900',color:C.muted},content:{padding:15,paddingBottom:35,gap:12},pageTitle:{flexDirection:'row',justifyContent:'space-between',alignItems:'flex-end',marginBottom:3},eyebrow:{fontSize:9,color:C.green,fontWeight:'900',letterSpacing:1.4},title:{fontSize:24,color:C.white,fontWeight:'900',marginTop:3},card:{backgroundColor:C.panel,borderWidth:1,borderColor:C.line,borderRadius:16,padding:14,gap:10},cardTitle:{fontSize:15,color:C.white,fontWeight:'900'},body:{fontSize:12,color:'#bdc9dc',lineHeight:18},small:{fontSize:10,color:C.muted},tag:{borderWidth:1,borderRadius:20,paddingHorizontal:8,paddingVertical:4,alignSelf:'flex-start'},row:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'},match:{fontSize:15,fontWeight:'900',color:C.white},button:{backgroundColor:C.green,borderRadius:10,padding:12,alignItems:'center',flex:1},outline:{backgroundColor:'transparent',borderWidth:1,borderColor:C.line},buttonText:{fontSize:10,fontWeight:'900',color:'#06130e'},stats:{flexDirection:'row',gap:7},stat:{flex:1,padding:11},number:{fontSize:21,fontWeight:'900',color:C.white},source:{paddingVertical:8,borderBottomWidth:1,borderColor:C.line},sourceTitle:{fontSize:13,fontWeight:'900',color:C.blue},range:{padding:8,borderRadius:8,borderWidth:1,borderColor:C.line},rangeOn:{borderColor:C.green,backgroundColor:'#26d98a18'},marketRow:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:5,paddingVertical:7,borderBottomWidth:1,borderColor:C.line},input:{backgroundColor:C.panel2,borderColor:C.line,borderWidth:1,borderRadius:9,padding:11,color:C.white,fontSize:13},section:{color:C.green,fontWeight:'900',fontSize:10,letterSpacing:1.2},footer:{textAlign:'center',color:'#65748b',fontSize:8,letterSpacing:.7,marginTop:12}});
+function Panel({children,style}) {
+  return <View style={[s.panel,style]}>{children}</View>;
+}
+function SectionTitle({title,action,onAction}) {
+  return <View style={s.sectionHead}>
+    <Text style={s.sectionTitle}>{title}</Text>
+    {action ? <TouchableOpacity onPress={onAction}><Text style={s.action}>{action}</Text></TouchableOpacity> : null}
+  </View>;
+}
+function Empty({title,detail}) {
+  return <Panel style={s.empty}>
+    <Text style={s.emptyIcon}>◌</Text>
+    <Text style={s.emptyTitle}>{title}</Text>
+    <Text style={s.mutedText}>{detail}</Text>
+  </Panel>;
+}
+function MatchRow({match,onPress,compact}) {
+  return <TouchableOpacity activeOpacity={0.82} onPress={onPress} style={s.matchRow}>
+    <View style={s.matchTop}>
+      <Text style={s.competition} numberOfLines={1}>{match.competition || 'Competiție'}</Text>
+      <Text style={s.matchDate}>{dateLabel(match.date)} · {timeLabel(match.time)}</Text>
+    </View>
+    <View style={s.teams}>
+      <View style={s.teamSide}>
+        <Text style={s.teamName} numberOfLines={1}>{match.home}</Text>
+        <Text style={s.vs}>GAZDĂ</Text>
+      </View>
+      <View style={s.vsBadge}><Text style={s.vsBadgeText}>VS</Text></View>
+      <View style={[s.teamSide,{alignItems:'flex-end'}]}>
+        <Text style={[s.teamName,{textAlign:'right'}]} numberOfLines={1}>{match.away}</Text>
+        <Text style={s.vs}>OASPETE</Text>
+      </View>
+    </View>
+    {!compact ? <View style={s.matchBottom}>
+      <Text style={s.mutedText}>Deschide analiza meciului</Text>
+      <Text style={s.arrow}>›</Text>
+    </View> : null}
+  </TouchableOpacity>;
+}
+function Stat({label,value,color=C.white}) {
+  return <View style={s.statBox}>
+    <Text style={s.statLabel}>{label}</Text>
+    <Text style={[s.statValue,{color}]}>{value}</Text>
+  </View>;
+}
+
+export default function App() {
+  const [tab,setTab] = useState('home');
+  const [feed,setFeed] = useState(null);
+  const [refreshing,setRefreshing] = useState(false);
+  const [range,setRange] = useState(7);
+  const [search,setSearch] = useState('');
+  const [selected,setSelected] = useState(null);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const r = await fetch(FEED+'?v='+Date.now());
+      if (!r.ok) throw new Error('HTTP '+r.status);
+      setFeed(await r.json());
+    } catch (e) {
+      setFeed(old => old || {fixtures:[],odds:[],results:[],error:String(e)});
+    } finally { setRefreshing(false); }
+  },[]);
+  useEffect(() => { refresh(); },[refresh]);
+
+  const allMatches = feed && Array.isArray(feed.fixtures) ? feed.fixtures : [];
+  const matches = useMemo(() => {
+    const now = new Date(); now.setHours(0,0,0,0);
+    const q = search.trim().toLowerCase();
+    return allMatches.filter(m => {
+      const d = new Date((m.date||'')+'T12:00:00');
+      const days = Math.floor((d-now)/86400000);
+      const within = days >= 0 && days <= range;
+      const text = [m.home,m.away,m.competition].join(' ').toLowerCase();
+      return within && (!q || text.includes(q));
+    }).sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
+  },[allMatches,range,search]);
+  const todayMatches = matches.filter(m => m.date === dayKey());
+  const ticket = feed && feed.ticket ? feed.ticket : {};
+  const selections = Array.isArray(ticket.selections) ? ticket.selections : [];
+  const odds = feed && Array.isArray(feed.odds) ? feed.odds : [];
+  const history = feed && feed.learning && Array.isArray(feed.learning.history) ? feed.learning.history : [];
+  const sources = feed && feed.sources ? feed.sources : {};
+  const generated = feed && feed.generatedAt ? new Date(feed.generatedAt).toLocaleString('ro-RO') : 'Nu există actualizare publicată';
+
+  function openMatch(m) { setSelected(m); setTab('analysis'); }
+  function oddsFor(m) {
+    return odds.filter(o => o.date === m.date && same(o.home,m.home) && same(o.away,m.away));
+  }
+
+  const header = <View style={s.header}>
+    <View style={s.brandLine}>
+      <View style={s.logo}><Text style={s.logoText}>AI</Text></View>
+      <View style={{flex:1}}>
+        <Text style={s.brand}>HUB <Text style={{color:C.green}}>FOTBAL</Text></Text>
+        <Text style={s.brandSub}>ANALIZĂ · DATE · PROBABILITĂȚI</Text>
+      </View>
+      <TouchableOpacity style={s.refreshButton} onPress={refresh}>
+        <Text style={s.refreshIcon}>↻</Text>
+      </TouchableOpacity>
+    </View>
+    <View style={s.statusLine}>
+      <View style={s.liveDot}/>
+      <Text style={s.statusText}>DATE {feed && feed.generatedAt ? 'ACTUALIZATE' : 'ÎN AȘTEPTARE'}</Text>
+      <Text style={s.statusTime}>{generated}</Text>
+    </View>
+  </View>;
+
+  const homeScreen = <>
+    <View style={s.welcome}>
+      <Text style={s.eyebrow}>CENTRUL TĂU DE ANALIZĂ</Text>
+      <Text style={s.heroTitle}>Fotbalul, explicat prin date.</Text>
+      <Text style={s.heroCopy}>Meciuri, cote și estimări într-un singur loc. Fără cote inventate și fără promisiuni de câștig.</Text>
+    </View>
+    <View style={s.statsGrid}>
+      <Stat label="MECIURI ÎN 7 ZILE" value={allMatches.length} color={C.cyan}/>
+      <Stat label="PIEȚE CU COTE" value={odds.length} color={C.green}/>
+      <Stat label="SELECȚII AI" value={selections.length} color={C.purple}/>
+    </View>
+    <Panel style={s.aiHero}>
+      <View style={s.aiHeroTop}>
+        <Pill color={C.green}>✦ ANALIZĂ AI ZILNICĂ</Pill>
+        <Text style={s.aiSpark}>✧</Text>
+      </View>
+      <Text style={s.aiHeroTitle}>Biletul AI</Text>
+      <Text style={s.aiHeroCopy}>{selections.length >= 12 ? 'Motorul a găsit selecții candidate. Verifică fiecare cotă și probabilitate înainte de a lua o decizie.' : 'Biletul se afișează numai când există minimum 12 selecții care trec verificările. Nu completăm lista cu pronosticuri slabe.'}</Text>
+      <View style={s.aiHeroBottom}>
+        <View>
+          <Text style={s.heroNumber}>{selections.length}/15</Text>
+          <Text style={s.mutedText}>selecții verificate în feed</Text>
+        </View>
+        <TouchableOpacity style={s.primaryButton} onPress={()=>setTab('ai')}>
+          <Text style={s.primaryButtonText}>VEZI ANALIZA  ›</Text>
+        </TouchableOpacity>
+      </View>
+    </Panel>
+    <SectionTitle title="Meciurile de azi" action="TOATE ›" onAction={()=>{setRange(7);setTab('matches');}}/>
+    {todayMatches.length ? todayMatches.slice(0,5).map((m,i)=><Panel key={m.date+m.home+m.away} style={s.matchPanel}><MatchRow match={m} onPress={()=>openMatch(m)} compact/></Panel>) :
+      <Empty title="Programul zilei nu este încă disponibil" detail="Actualizează datele sau revino după publicarea programului de către surse."/>}
+    <SectionTitle title="Surse de date" />
+    <Panel>
+      {Object.keys(sources).length ? Object.entries(sources).map(([name,v])=><View key={name} style={s.sourceLine}>
+        <View style={{flex:1}}>
+          <Text style={s.sourceName}>{name}</Text>
+          <Text style={s.mutedText}>{v.enabled === false ? 'Cheie API neconfigurată' : ((v.fixtures||0)+' meciuri · '+(v.odds||0)+' cote')}</Text>
+        </View>
+        <Pill color={v.enabled === false ? C.amber : C.green}>{v.enabled === false ? 'OPȚIONAL' : 'CONECTAT'}</Pill>
+      </View>) : <Text style={s.bodyText}>Așteptăm prima actualizare a motorului de date.</Text>}
+    </Panel>
+  </>;
+
+  const matchesScreen = <>
+    <Text style={s.pageTitle}>Calendar meciuri</Text>
+    <Text style={s.pageSubtitle}>Alege perioada și caută rapid echipa sau competiția.</Text>
+    <View style={s.rangeRow}>
+      {[1,3,7].map(n=><TouchableOpacity key={n} onPress={()=>setRange(n)} style={[s.rangeChip,range===n&&s.rangeChipOn]}>
+        <Text style={[s.rangeText,range===n&&s.rangeTextOn]}>{n===1?'AZI':n+' ZILE'}</Text>
+      </TouchableOpacity>)}
+    </View>
+    <TextInput value={search} onChangeText={setSearch} placeholder="Caută echipă sau campionat..." placeholderTextColor={C.muted} style={s.search}/>
+    <View style={s.resultLine}><Text style={s.sectionTitle}>PROGRAM DISPONIBIL</Text><Pill color={C.cyan}>{matches.length} MECIURI</Pill></View>
+    {matches.length ? matches.map(m=><Panel key={m.date+m.home+m.away} style={s.matchPanel}><MatchRow match={m} onPress={()=>openMatch(m)}/></Panel>) :
+      <Empty title="Nu am găsit meciuri" detail="Verifică filtrul sau actualizează datele. Nu afișăm meciuri inventate."/>}
+  </>;
+
+  const analysisScreen = <>
+    <Text style={s.pageTitle}>Analiză meci</Text>
+    <Text style={s.pageSubtitle}>Comparație, piețe și cote publicate de surse.</Text>
+    {selected ? <>
+      <Panel style={s.detailHero}>
+        <Pill color={C.cyan}>{selected.competition || 'COMPETIȚIE'}</Pill>
+        <Text style={s.detailDate}>{dateLabel(selected.date)} · {timeLabel(selected.time)}</Text>
+        <View style={s.detailTeams}>
+          <Text style={s.detailTeam}>{selected.home}</Text>
+          <Text style={s.detailVs}>VS</Text>
+          <Text style={s.detailTeam}>{selected.away}</Text>
+        </View>
+        <Text style={s.mutedText}>Sursă program: {selected.source || 'neprecizată'}</Text>
+      </Panel>
+      <SectionTitle title="Cote disponibile" />
+      {oddsFor(selected).length ? oddsFor(selected).map((o,i)=><View key={i} style={s.oddsRow}>
+        <View style={{flex:1}}>
+          <Text style={s.oddsMarket}>{o.market || 'Piață'}</Text>
+          <Text style={s.mutedText}>{o.selection || 'Selecție'} · {o.bookmaker || o.source || 'Sursă'}</Text>
+        </View>
+        <View style={s.oddsRight}>
+          <Text style={s.oddsPrice}>{Number(o.odds).toFixed(2)}</Text>
+          <Text style={s.mutedText}>implicit {pct(o.impliedProbability || (o.odds ? 1/Number(o.odds) : null))}</Text>
+        </View>
+      </View>) : <Empty title="Nu există cote publicate pentru acest meci" detail="Statistica și cotele apar numai când furnizorii le livrează. Verifică din nou mai târziu."/>}
+      <TouchableOpacity onPress={()=>setSelected(null)} style={s.secondaryButton}><Text style={s.secondaryText}>ÎNAPOI LA LISTA MECIURILOR</Text></TouchableOpacity>
+    </> : <>
+      <Empty title="Selectează un meci" detail="Intră în Calendar meciuri și apasă pe meciul pe care vrei să îl analizezi."/>
+      <TouchableOpacity style={s.primaryButtonWide} onPress={()=>setTab('matches')}><Text style={s.primaryButtonText}>DESCHIDE MECIURILE</Text></TouchableOpacity>
+    </>}
+  </>;
+
+  const aiScreen = <>
+    <View style={s.aiPageHero}>
+      <Pill color={C.green}>✦ MOTOR AI · PRE-MATCH</Pill>
+      <Text style={s.pageTitle}>Selecția zilei</Text>
+      <Text style={s.aiHeroCopy}>Prioritate pentru probabilitatea estimată și calitatea datelor, nu pentru o cotă mare.</Text>
+      <View style={s.ticketStats}>
+        <View><Text style={s.ticketBig}>{selections.length}</Text><Text style={s.mutedText}>SELECȚII</Text></View>
+        <View><Text style={s.ticketBig}>{ticket.estimatedJointProbability != null ? pct(ticket.estimatedJointProbability) : '—'}</Text><Text style={s.mutedText}>PROB. COMBINATĂ</Text></View>
+        <View><Text style={s.ticketBig}>{ticket.status === 'candidate' ? 'CANDIDAT' : 'ÎN AȘTEPTARE'}</Text><Text style={s.mutedText}>STATUS</Text></View>
+      </View>
+    </View>
+    {selections.length >= 12 ? selections.map((p,i)=><Panel key={p.eventId||p.date+p.home+p.away+p.market} style={s.selectionCard}>
+      <View style={s.selectionHead}><Text style={s.selectionIndex}>#{String(i+1).padStart(2,'0')}</Text><Pill color={Number(p.estimatedProbability)>=0.85?C.green:C.amber}>{pct(p.estimatedProbability)} estimat</Pill></View>
+      <Text style={s.selectionTeams}>{p.home} <Text style={{color:C.green}}>–</Text> {p.away}</Text>
+      <Text style={s.bodyText}>{p.market}: <Text style={{color:C.white,fontWeight:'800'}}>{p.selection}</Text></Text>
+      <View style={s.selectionFoot}>
+        <Text style={s.mutedText}>Cotă {Number(p.odds).toFixed(2)} · {p.bookmaker || p.source || 'Sursă neprecizată'}</Text>
+        <Text style={s.mutedText}>{dateLabel(p.date)}</Text>
+      </View>
+    </Panel>) : <Empty title="Nu există încă un bilet AI valid" detail={ticket.note || 'Sunt necesare minimum 12 selecții cu date și cote verificabile. Nu vom umple biletul artificial.'}/>}
+    <Panel style={s.warningPanel}>
+      <Text style={s.warningTitle}>Important despre probabilitate</Text>
+      <Text style={s.bodyText}>Probabilitatea fiecărei selecții nu este probabilitatea biletului întreg. La 12 selecții, șansa combinată poate scădea mult. Estimările sunt informative, nu garanții și trebuie validate în timp prin rezultate reale.</Text>
+    </Panel>
+  </>;
+
+  const historyScreen = <>
+    <Text style={s.pageTitle}>Istoric și performanță</Text>
+    <Text style={s.pageSubtitle}>Rezultatele confirmate de motor, fără rescriere retroactivă.</Text>
+    <View style={s.statsGrid}>
+      <Stat label="ZILE EVALUATE" value={history.length} color={C.cyan}/>
+      <Stat label="SELECȚII REZOLVATE" value={history.reduce((n,h)=>n+((h.settled||[]).length),0)} color={C.green}/>
+      <Stat label="SURSE ACTIVE" value={Object.values(sources).filter(v=>v.enabled!==false).length} color={C.purple}/>
+    </View>
+    {history.length ? history.slice().reverse().map((h,i)=><Panel key={i}>
+      <Text style={s.historyDate}>{dateLabel(h.date)}</Text>
+      {(h.settled||[]).length ? h.settled.map((x,j)=><View key={j} style={s.historyLine}>
+        <Text style={s.bodyText}>{x.match || 'Meci'} · {x.market || 'Piață'}</Text>
+        <Pill color={x.won?C.green:C.red}>{x.won?'CORECT':'GREȘIT'}</Pill>
+      </View>) : <Text style={s.mutedText}>Nu există încă selecții evaluate pentru această zi.</Text>}
+    </Panel>) : <Empty title="Istoricul se construiește zilnic" detail="După ce meciurile se încheie și rezultatele sunt disponibile, predicțiile vor fi comparate cu rezultatele reale."/>}
+  </>;
+
+  return <SafeAreaView style={s.root}>
+    <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
+    {header}
+    <ScrollView style={s.scroll} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green}/>}>
+      {tab==='home' ? homeScreen : tab==='matches' ? matchesScreen : tab==='analysis' ? analysisScreen : tab==='ai' ? aiScreen : historyScreen}
+      <Text style={s.footer}>AI HUB FOTBAL · DATE CU SURSĂ · ESTIMĂRI FĂRĂ GARANȚII</Text>
+    </ScrollView>
+    <View style={s.bottomNav}>
+      {TABS.map(t=><TouchableOpacity key={t.id} onPress={()=>setTab(t.id)} style={s.navButton}>
+        <Text style={[s.navIcon,tab===t.id&&s.navActive]}>{t.icon}</Text>
+        <Text style={[s.navLabel,tab===t.id&&s.navActive]}>{t.label}</Text>
+        {tab===t.id ? <View style={s.navIndicator}/> : <View style={s.navIndicatorSpace}/>}
+      </TouchableOpacity>)}
+    </View>
+  </SafeAreaView>;
+}
+
+const s = StyleSheet.create({
+  root:{flex:1,backgroundColor:C.bg},
+  header:{paddingHorizontal:18,paddingTop:8,paddingBottom:12,borderBottomWidth:1,borderBottomColor:C.line},
+  brandLine:{flexDirection:'row',alignItems:'center',gap:11},
+  logo:{width:42,height:42,borderRadius:14,backgroundColor:C.greenDark,borderWidth:1,borderColor:C.green+'77',alignItems:'center',justifyContent:'center'},
+  logoText:{color:C.green,fontWeight:'900',fontSize:16},
+  brand:{fontSize:21,fontWeight:'900',letterSpacing:1.2,color:C.white},
+  brandSub:{fontSize:8,color:C.muted,letterSpacing:1.2,marginTop:3},
+  refreshButton:{width:40,height:40,borderRadius:13,backgroundColor:C.surface2,alignItems:'center',justifyContent:'center'},
+  refreshIcon:{fontSize:25,color:C.green},
+  statusLine:{flexDirection:'row',alignItems:'center',marginTop:11,gap:7},
+  liveDot:{width:7,height:7,borderRadius:4,backgroundColor:C.green},
+  statusText:{fontSize:9,color:C.green,fontWeight:'900',letterSpacing:1},
+  statusTime:{fontSize:9,color:C.muted,marginLeft:'auto'},
+  scroll:{flex:1},
+  content:{padding:16,paddingBottom:24,gap:13},
+  welcome:{paddingTop:4,paddingBottom:3},
+  eyebrow:{color:C.green,fontSize:10,fontWeight:'900',letterSpacing:1.5},
+  heroTitle:{color:C.white,fontSize:27,fontWeight:'900',lineHeight:33,marginTop:7},
+  heroCopy:{color:C.muted,fontSize:13,lineHeight:19,marginTop:7},
+  statsGrid:{flexDirection:'row',gap:8},
+  statBox:{flex:1,backgroundColor:C.surface,borderWidth:1,borderColor:C.line,borderRadius:14,padding:12,minHeight:77,justifyContent:'space-between'},
+  statLabel:{fontSize:8,color:C.muted,fontWeight:'900',letterSpacing:.5},
+  statValue:{fontSize:23,fontWeight:'900',marginTop:8},
+  panel:{backgroundColor:C.surface,borderWidth:1,borderColor:C.line,borderRadius:17,padding:14,gap:10},
+  aiHero:{backgroundColor:'#102B2B',borderColor:'#286455',padding:16},
+  aiHeroTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
+  aiSpark:{fontSize:28,color:C.green},
+  pill:{alignSelf:'flex-start',paddingHorizontal:9,paddingVertical:5,borderRadius:20,borderWidth:1},
+  pillText:{fontSize:9,fontWeight:'900',letterSpacing:.4},
+  aiHeroTitle:{fontSize:23,fontWeight:'900',color:C.white},
+  aiHeroCopy:{fontSize:12,color:'#C4D7D6',lineHeight:18},
+  aiHeroBottom:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:3},
+  heroNumber:{fontSize:28,fontWeight:'900',color:C.green},
+  mutedText:{fontSize:10,color:C.muted,lineHeight:15},
+  primaryButton:{backgroundColor:C.green,borderRadius:11,paddingHorizontal:14,paddingVertical:12},
+  primaryButtonWide:{backgroundColor:C.green,borderRadius:11,padding:14,alignItems:'center'},
+  primaryButtonText:{fontSize:10,color:'#062016',fontWeight:'900',letterSpacing:.5},
+  sectionHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginTop:3},
+  sectionTitle:{fontSize:14,fontWeight:'900',color:C.white},
+  action:{fontSize:10,color:C.green,fontWeight:'900'},
+  matchPanel:{padding:0,overflow:'hidden'},
+  matchRow:{padding:13,gap:11},
+  matchTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
+  competition:{fontSize:9,color:C.cyan,fontWeight:'900',flex:1},
+  matchDate:{fontSize:9,color:C.muted},
+  teams:{flexDirection:'row',alignItems:'center',gap:8},
+  teamSide:{flex:1},
+  teamName:{fontSize:14,color:C.white,fontWeight:'900'},
+  vs:{fontSize:8,color:C.muted,marginTop:3,letterSpacing:1},
+  vsBadge:{width:31,height:31,borderRadius:10,backgroundColor:C.surface2,alignItems:'center',justifyContent:'center'},
+  vsBadgeText:{fontSize:9,color:C.amber,fontWeight:'900'},
+  matchBottom:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',borderTopWidth:1,borderTopColor:C.line,paddingTop:8},
+  arrow:{fontSize:19,color:C.green},
+  sourceLine:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',paddingVertical:8,borderBottomWidth:1,borderBottomColor:C.line},
+  sourceName:{fontSize:12,color:C.white,fontWeight:'800',marginBottom:3},
+  bodyText:{fontSize:12,color:'#C5D1E2',lineHeight:18},
+  pageTitle:{fontSize:25,color:C.white,fontWeight:'900',marginTop:3},
+  pageSubtitle:{fontSize:12,color:C.muted,lineHeight:18,marginTop:-6},
+  rangeRow:{flexDirection:'row',gap:8},
+  rangeChip:{flex:1,paddingVertical:11,borderRadius:11,borderWidth:1,borderColor:C.line,alignItems:'center',backgroundColor:C.surface},
+  rangeChipOn:{borderColor:C.green,backgroundColor:C.greenDark},
+  rangeText:{fontSize:10,color:C.muted,fontWeight:'900'},
+  rangeTextOn:{color:C.green},
+  search:{backgroundColor:C.surface,borderWidth:1,borderColor:C.line,borderRadius:12,paddingHorizontal:13,paddingVertical:12,color:C.white,fontSize:13},
+  resultLine:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
+  empty:{alignItems:'center',paddingVertical:24},
+  emptyIcon:{fontSize:28,color:C.blue},
+  emptyTitle:{fontSize:14,color:C.white,fontWeight:'900',textAlign:'center'},
+  detailHero:{padding:17,backgroundColor:'#10243A'},
+  detailDate:{fontSize:10,color:C.muted},
+  detailTeams:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingVertical:9},
+  detailTeam:{flex:1,fontSize:17,color:C.white,fontWeight:'900',textAlign:'center'},
+  detailVs:{fontSize:11,color:C.amber,fontWeight:'900'},
+  oddsRow:{flexDirection:'row',alignItems:'center',paddingVertical:11,paddingHorizontal:12,backgroundColor:C.surface,borderRadius:12,borderWidth:1,borderColor:C.line,gap:10},
+  oddsMarket:{fontSize:12,color:C.white,fontWeight:'900'},
+  oddsRight:{alignItems:'flex-end'},
+  oddsPrice:{fontSize:18,color:C.green,fontWeight:'900'},
+  secondaryButton:{borderWidth:1,borderColor:C.line,borderRadius:11,padding:13,alignItems:'center'},
+  secondaryText:{fontSize:10,color:C.blue,fontWeight:'900'},
+  aiPageHero:{backgroundColor:'#102B2B',borderRadius:17,borderWidth:1,borderColor:'#286455',padding:15,gap:10},
+  ticketStats:{flexDirection:'row',justifyContent:'space-between',borderTopWidth:1,borderTopColor:'#286455',paddingTop:12,marginTop:3},
+  ticketBig:{fontSize:18,color:C.white,fontWeight:'900'},
+  selectionCard:{gap:9},
+  selectionHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
+  selectionIndex:{fontSize:11,color:C.green,fontWeight:'900'},
+  selectionTeams:{fontSize:16,color:C.white,fontWeight:'900'},
+  selectionFoot:{flexDirection:'row',justifyContent:'space-between',gap:6,borderTopWidth:1,borderTopColor:C.line,paddingTop:8},
+  warningPanel:{borderColor:'#72552B',backgroundColor:'#2B2418'},
+  warningTitle:{fontSize:13,color:C.amber,fontWeight:'900'},
+  historyDate:{fontSize:13,color:C.cyan,fontWeight:'900'},
+  historyLine:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingVertical:7,borderBottomWidth:1,borderBottomColor:C.line},
+  bottomNav:{height:65,flexDirection:'row',backgroundColor:'#0D1929',borderTopWidth:1,borderTopColor:C.line,paddingBottom:3},
+  navButton:{flex:1,alignItems:'center',justifyContent:'center',gap:3},
+  navIcon:{fontSize:19,color:C.muted},
+  navLabel:{fontSize:9,color:C.muted,fontWeight:'800'},
+  navActive:{color:C.green},
+  navIndicator:{width:20,height:3,borderRadius:2,backgroundColor:C.green,marginTop:1},
+  navIndicatorSpace:{height:4,marginTop:1},
+  footer:{fontSize:8,color:'#62748D',textAlign:'center',letterSpacing:.7,marginTop:10,marginBottom:8}
+});
