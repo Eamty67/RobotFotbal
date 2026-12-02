@@ -1,10 +1,11 @@
 name: Build AI HUB FOTBAL APK
-
 on:
   push:
-    branches: [main]
+    branches: [AI-Hub]
+    paths-ignore:
+      - 'data/**'
+      - 'README.md'
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
