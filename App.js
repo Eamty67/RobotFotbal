@@ -315,12 +315,16 @@ export default function App(){
    }
    soccerSports=soccerSports.filter(isEuropeFootballSport);
    if(!soccerSports.length)throw new Error('TheRundown nu a returnat competiții europene de fotbal în catalog.');
+   let marketCatalog=arr(markets);
+   if(!marketCatalog.length){const mc=await request('/markets');marketCatalog=arr(mc?.markets||mc?.data||mc);setMarkets(marketCatalog);}
+   const searchMarketIds=[...new Set(marketCatalog.filter(m=>/(moneyline|winner|1x2|match result|total|goals|over.?under)/i.test(marketName(m))).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\\d+$/.test(x)))].slice(0,12);
+   const marketQuery=searchMarketIds.length?searchMarketIds.join(','):'1,2,3,41,42,43';
    const found=new Map();
    for(let i=0;i<soccerSports.length;i++){
     const sp=soccerSports[i],sid=sp.sport_id??sp.id;
     if(!sid)continue;
     setProgress('Caut '+tokens.join(' + ')+' · '+date+' · '+sportLabel(sp)+' ('+(i+1)+'/'+soccerSports.length+')');
-    const path='/sports/'+encodeURIComponent(String(sid))+'/events/'+date+'?market_ids=1,2,3,41,42,43&affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=false&hide_closed=true';
+    const path='/sports/'+encodeURIComponent(String(sid))+'/events/'+date+'?market_ids='+encodeURIComponent(marketQuery)+'&affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=false&hide_closed=true';
     const data=await request(path);
     for(const ev of extractEvents(data)){
      const teams=eventTeams(ev);
