@@ -245,6 +245,17 @@ export default function App() {
         <Pill color={v.enabled === false ? C.amber : C.green}>{v.enabled === false ? 'OPȚIONAL' : 'CONECTAT'}</Pill>
       </View>) : <Text style={s.bodyText}>Așteptăm prima actualizare a motorului de date.</Text>}
     </Panel>
+    <Panel style={s.apiPanel}>
+      <Text style={s.apiTitle}>Introdu cheile API aici</Text>
+      <Text style={s.bodyText}>Nu trebuie să intri în alt meniu. Scrie cheia în câmpul furnizorului și apasă Salvează.</Text>
+      <Text style={s.sourceName}>API-Football</Text>
+      <TextInput value={apiFootballKey} onChangeText={setApiFootballKey} placeholder="Introdu cheia API-Football" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.apiKeyInput}/>
+      <Text style={s.sourceName}>TheRundown</Text>
+      <TextInput value={theRundownKey} onChangeText={setTheRundownKey} placeholder="Introdu cheia TheRundown" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.apiKeyInput}/>
+      <TouchableOpacity style={s.primaryButton} onPress={saveApiKeys}><Text style={s.primaryButtonText}>SALVEAZĂ CHEILE</Text></TouchableOpacity>
+      {keysMessage ? <Text style={[s.bodyText,{color:keysMessage.includes('eșuat')||keysMessage.includes('Nu am')?C.red:C.green}]}>{keysMessage}</Text> : null}
+      <TouchableOpacity onPress={()=>setTab('settings')} style={s.secondaryButton}><Text style={s.secondaryText}>MAI MULTE SETĂRI API</Text></TouchableOpacity>
+    </Panel>
   </>;
 
   const matchesScreen = <>
