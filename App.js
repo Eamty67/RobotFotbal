@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState, useCallback} from 'react';
 import {
   SafeAreaView, ScrollView, View, Text, TouchableOpacity, TextInput,
-  StyleSheet, RefreshControl, StatusBar
+  StyleSheet, RefreshControl, StatusBar, BackHandler
 } from 'react-native';
 
 const FEED = 'https://raw.githubusercontent.com/Eamty67/RobotFotbal/AI-Hub/data/football-data.json';
@@ -88,6 +88,25 @@ export default function App() {
   const [range,setRange] = useState(7);
   const [search,setSearch] = useState('');
   const [selected,setSelected] = useState(null);
+  const [previousTab,setPreviousTab] = useState('matches');
+
+  const goBack = useCallback(() => {
+    if (tab === 'analysis') {
+      setSelected(null);
+      setTab(previousTab === 'analysis' ? 'matches' : previousTab);
+      return true;
+    }
+    if (tab !== 'home') {
+      setTab('home');
+      return true;
+    }
+    return false;
+  },[tab,previousTab]);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', goBack);
+    return () => subscription.remove();
+  },[goBack]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -121,7 +140,11 @@ export default function App() {
   const sources = feed && feed.sources ? feed.sources : {};
   const generated = feed && feed.generatedAt ? new Date(feed.generatedAt).toLocaleString('ro-RO') : 'Nu există actualizare publicată';
 
-  function openMatch(m) { setSelected(m); setTab('analysis'); }
+  function openMatch(m) {
+    setPreviousTab(tab === 'analysis' ? previousTab : tab);
+    setSelected(m);
+    setTab('analysis');
+  }
   function oddsFor(m) {
     return odds.filter(o => o.date === m.date && same(o.home,m.home) && same(o.away,m.away));
   }
@@ -130,6 +153,7 @@ export default function App() {
 
   const header = <View style={s.header}>
     <View style={s.brandLine}>
+      {tab !== 'home' ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Înapoi" style={s.headerBackButton} onPress={goBack}><Text style={s.headerBackText}>‹</Text></TouchableOpacity> : null}
       <View style={s.logo}><Text style={s.logoText}>AI</Text></View>
       <View style={{flex:1}}>
         <Text style={s.brand}>HUB <Text style={{color:C.green}}>FOTBAL</Text></Text>
@@ -204,6 +228,7 @@ export default function App() {
   </>;
 
   const analysisScreen = <>
+    <TouchableOpacity accessibilityRole="button" onPress={goBack} style={s.backTopButton}><Text style={s.backTopText}>‹  ÎNAPOI</Text></TouchableOpacity>
     <Text style={s.pageTitle}>Analiză meci</Text>
     <Text style={s.pageSubtitle}>Comparație, piețe și cote publicate de surse.</Text>
     {selected ? <>
@@ -351,6 +376,10 @@ const s = StyleSheet.create({
   root:{flex:1,backgroundColor:C.bg},
   header:{paddingHorizontal:18,paddingTop:8,paddingBottom:12,borderBottomWidth:1,borderBottomColor:C.line},
   brandLine:{flexDirection:'row',alignItems:'center',gap:11},
+  headerBackButton:{width:34,height:40,borderRadius:11,backgroundColor:C.surface2,borderWidth:1,borderColor:C.line,alignItems:'center',justifyContent:'center'},
+  headerBackText:{fontSize:31,lineHeight:34,color:C.green,fontWeight:'700',marginTop:-3},
+  backTopButton:{alignSelf:'flex-start',backgroundColor:C.surface2,borderWidth:1,borderColor:C.green+'88',borderRadius:11,paddingHorizontal:15,paddingVertical:10,marginBottom:2},
+  backTopText:{fontSize:11,color:C.green,fontWeight:'900',letterSpacing:.6},
   logo:{width:42,height:42,borderRadius:14,backgroundColor:C.greenDark,borderWidth:1,borderColor:C.green+'77',alignItems:'center',justifyContent:'center'},
   logoText:{color:C.green,fontWeight:'900',fontSize:16},
   brand:{fontSize:21,fontWeight:'900',letterSpacing:1.2,color:C.white},
