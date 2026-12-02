@@ -69,7 +69,7 @@ def recent_form(team, results, limit=10):
       "lastMatches":[{"date":x[0],"gf":int(x[1]),"ga":int(x[2])} for x in rows]}
 
 def h2h_form(home,away,results,limit=8):
-    rows=[r for r in results if {r.get("home"),r.get("away")}=={home,away}]
+    rows=[r for r in results if {r.get("home"),r.get("away")}=={home,away} and n(r.get("homeGoals")) is not None and n(r.get("awayGoals")) is not None]
     rows.sort(key=lambda x:x.get("date",""),reverse=True); rows=rows[:limit]
     if not rows: return {"matches":0,"status":"fără istoric direct disponibil"}
     return {"matches":len(rows),"homeWins":sum(1 for r in rows if r["home"]==home and n(r.get("homeGoals"))>n(r.get("awayGoals"))),
@@ -184,6 +184,50 @@ def main():
                                     analyses[str(f["date"])+"|"+f["home"]+"|"+f["away"]]["players"][side]={"status":"season_stats","team":t["team"],"items":players}
                         api_meta["playerStatsUpdated"]+=1
                 except Exception as e: print("player stats unavailable",t["team"],str(e))
+        # Recent individual form: last two completed matches for two rotating teams.
+        recent_by_team={}
+        recent_fixture_ids=[]
+        for t in chosen[:2]:
+            try:
+                res=api("/fixtures",{"team":t["id"],"last":5})
+                api_meta["calls"]+=1
+                for row in (res.get("response") or [])[-2:]:
+                    fx=row.get("fixture",{})
+                    if fx.get("id") and fx.get("status",{}).get("short") in ("FT","AET","PEN"):
+                        recent_fixture_ids.append((fx.get("id"),t["id"]))
+            except Exception as e: print("recent fixtures unavailable",t["team"],str(e))
+        unique_ids=list(dict.fromkeys(x[0] for x in recent_fixture_ids))[:4]
+        for fixture_id in unique_ids:
+            try:
+                res=api("/fixtures/players",{"fixture":fixture_id})
+                api_meta["calls"]+=1
+                for teamrow in (res.get("response") or []):
+                    tid=str((teamrow.get("team") or {}).get("id"))
+                    for prow in teamrow.get("players",[]):
+                        p=prow.get("player",{}); stats={}
+                        for item in (prow.get("statistics") or [{}])[0].get("games",{}).items():
+                            stats[item[0]]=item[1]
+                        raw=(prow.get("statistics") or [{}])[0]
+                        def val(section,key):
+                            return (raw.get(section) or {}).get(key)
+                        recent_by_team.setdefault(tid,{}).setdefault(str(p.get("id")),{
+                          "id":p.get("id"),"name":p.get("name"),"matches":[]})["matches"].append({
+                          "fixtureId":fixture_id,"minutes":(raw.get("games") or {}).get("minutes"),
+                          "rating":(raw.get("games") or {}).get("rating"),
+                          "goals":val("goals","total"),"assists":val("goals","assists"),
+                          "shots":val("shots","total"),"shotsOnTarget":val("shots","on"),
+                          "passes":val("passes","total"),"tackles":val("tackles","total"),
+                          "yellow":val("cards","yellow"),"red":val("cards","red")})
+            except Exception as e: print("recent player match stats unavailable",fixture_id,str(e))
+        for f in fixtures:
+            key=str(f["date"])+"|"+f["home"]+"|"+f["away"]
+            for side in ("home","away"):
+                tid=str(f.get(side+"TeamId") or "")
+                if tid in recent_by_team:
+                    target=analyses[key]["players"].setdefault(side,{"status":"recent_match_performance","items":[]})
+                    for player in recent_by_team[tid].values():
+                        target["items"].append(player)
+                    target["status"]="recent_match_performance"
         # Injury/suspension feed supports batching up to 20 fixture IDs.
         ids=[str(f.get("fixtureId")) for f in fixtures if f.get("fixtureId")]
         if ids:
