@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState, useCallback} from 'react';
 import {
   SafeAreaView, ScrollView, View, Text, TouchableOpacity, TextInput,
-  StyleSheet, RefreshControl, StatusBar, BackHandler
+  StyleSheet, RefreshControl, StatusBar, BackHandler, useRef
 } from 'react-native';
 
 const FEED = 'https://raw.githubusercontent.com/Eamty67/RobotFotbal/AI-Hub/data/football-data.json';
@@ -88,6 +88,7 @@ export default function App() {
   const [range,setRange] = useState(7);
   const [search,setSearch] = useState('');
   const [selected,setSelected] = useState(null);
+  const scrollRef = useRef(null);
   const [previousTab,setPreviousTab] = useState('matches');
 
   const goBack = useCallback(() => {
@@ -358,10 +359,14 @@ export default function App() {
   return <SafeAreaView style={s.root}>
     <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
     {header}
-    <ScrollView style={s.scroll} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green}/>}>
+    <ScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green}/>}>
       {tab==='home' ? homeScreen : tab==='matches' ? matchesScreen : tab==='analysis' ? analysisScreen : tab==='ai' ? aiScreen : historyScreen}
       <Text style={s.footer}>AI HUB FOTBAL · DATE CU SURSĂ · ESTIMĂRI FĂRĂ GARANȚII</Text>
     </ScrollView>
+    <View style={s.scrollControls}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Derulează pagina în sus" onPress={()=>scrollRef.current?.scrollTo({y:0,animated:true})} style={s.scrollControlButton}><Text style={s.scrollControlText}>↑</Text></TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Derulează pagina în jos" onPress={()=>scrollRef.current?.scrollToEnd({animated:true})} style={s.scrollControlButton}><Text style={s.scrollControlText}>↓</Text></TouchableOpacity>
+    </View>
     <View style={s.bottomNav}>
       {TABS.map(t=><TouchableOpacity key={t.id} onPress={()=>setTab(t.id)} style={s.navButton}>
         <Text style={[s.navIcon,tab===t.id&&s.navActive]}>{t.icon}</Text>
@@ -470,6 +475,9 @@ const s = StyleSheet.create({
   warningTitle:{fontSize:13,color:C.amber,fontWeight:'900'},
   historyDate:{fontSize:13,color:C.cyan,fontWeight:'900'},
   historyLine:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingVertical:7,borderBottomWidth:1,borderBottomColor:C.line},
+  scrollControls:{position:'absolute',right:12,bottom:76,gap:8,zIndex:20},
+  scrollControlButton:{width:43,height:43,borderRadius:14,backgroundColor:C.greenDark,borderWidth:1,borderColor:C.green,alignItems:'center',justifyContent:'center',elevation:5},
+  scrollControlText:{fontSize:25,color:C.green,fontWeight:'900',lineHeight:29},
   bottomNav:{height:65,flexDirection:'row',backgroundColor:'#0D1929',borderTopWidth:1,borderTopColor:C.line,paddingBottom:3},
   navButton:{flex:1,alignItems:'center',justifyContent:'center',gap:3},
   navIcon:{fontSize:19,color:C.muted},
