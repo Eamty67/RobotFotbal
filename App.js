@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState, useCallback} from 'react';
 import {
   SafeAreaView, ScrollView, View, Text, TouchableOpacity, TextInput,
-  StyleSheet, RefreshControl, StatusBar, BackHandler, useRef
+  StyleSheet, RefreshControl, StatusBar, BackHandler, Linking, useRef
 } from 'react-native';
 
 const FEED = 'https://raw.githubusercontent.com/Eamty67/RobotFotbal/AI-Hub/data/football-data.json';
@@ -15,7 +15,8 @@ const TABS = [
   {id:'home', label:'Acasă', icon:'⌂'},
   {id:'matches', label:'Meciuri', icon:'⚽'},
   {id:'ai', label:'AI HUB', icon:'✦'},
-  {id:'history', label:'Istoric', icon:'◷'}
+  {id:'history', label:'Istoric', icon:'◷'},
+  {id:'settings', label:'Setări', icon:'⚙'}
 ];
 const dayKey = (d) => {
   const x = d || new Date();
@@ -339,6 +340,39 @@ export default function App() {
     </Panel>
   </>;
 
+  const settingsScreen = <>
+    <Text style={s.pageTitle}>Conectare API</Text>
+    <Text style={s.pageSubtitle}>Adaugă cheile în GitHub Actions Secrets. Motorul AI le folosește în scanările automate, iar cheile rămân private și nu sunt incluse în APK.</Text>
+    <Panel style={s.apiPanel}>
+      <View style={s.apiHeader}>
+        <Pill color={C.cyan}>FURNIZOR DE COTE</Pill>
+        <Text style={s.apiTitle}>TheRundown API</Text>
+      </View>
+      <Text style={s.bodyText}>Numele secretului trebuie să fie exact:</Text>
+      <View style={s.secretName}><Text style={s.secretCode}>THERUNDOWN_API_KEY</Text></View>
+      <Text style={s.mutedText}>După salvare, scanarea zilnică va putea prelua cotele disponibile în planul API.</Text>
+      <TouchableOpacity style={s.apiButton} onPress={()=>Linking.openURL('https://github.com/Eamty67/RobotFotbal/settings/secrets/actions')}>
+        <Text style={s.apiButtonText}>＋ ADAUGĂ API THERUNDOWN</Text>
+      </TouchableOpacity>
+    </Panel>
+    <Panel style={s.apiPanel}>
+      <View style={s.apiHeader}>
+        <Pill color={C.green}>STATISTICI ȘI MECIURI</Pill>
+        <Text style={s.apiTitle}>API-Football</Text>
+      </View>
+      <Text style={s.bodyText}>Numele secretului recomandat:</Text>
+      <View style={s.secretName}><Text style={s.secretCode}>API_FOOTBALL_KEY</Text></View>
+      <Text style={s.mutedText}>Este acceptat și numele alternativ APISPORTS_KEY. Folosește unul singur, cu cheia API-Football.</Text>
+      <TouchableOpacity style={s.apiButton} onPress={()=>Linking.openURL('https://github.com/Eamty67/RobotFotbal/settings/secrets/actions')}>
+        <Text style={s.apiButtonText}>＋ ADAUGĂ API-FOOTBALL</Text>
+      </TouchableOpacity>
+    </Panel>
+    <Panel style={s.warningPanel}>
+      <Text style={s.warningTitle}>Important</Text>
+      <Text style={s.bodyText}>Butonul deschide pagina privată de secrete a repository-ului GitHub. Acolo apasă „New repository secret”, introdu numele exact afișat mai sus și lipește cheia furnizorului. Nu trimite cheia în conversație și nu o introduce în codul aplicației. După salvare, pornește workflow-ul „Daily AI football scan and learning” din GitHub Actions pentru a testa integrarea.</Text>
+    </Panel>
+  </>;
+
   const historyScreen = <>
     <Text style={s.pageTitle}>Istoric și performanță</Text>
     <Text style={s.pageSubtitle}>Rezultatele confirmate de motor, fără rescriere retroactivă.</Text>
@@ -360,7 +394,7 @@ export default function App() {
     <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
     {header}
     <ScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green}/>}>
-      {tab==='home' ? homeScreen : tab==='matches' ? matchesScreen : tab==='analysis' ? analysisScreen : tab==='ai' ? aiScreen : historyScreen}
+      {tab==='home' ? homeScreen : tab==='matches' ? matchesScreen : tab==='analysis' ? analysisScreen : tab==='ai' ? aiScreen : tab==='settings' ? settingsScreen : historyScreen}
       <Text style={s.footer}>AI HUB FOTBAL · DATE CU SURSĂ · ESTIMĂRI FĂRĂ GARANȚII</Text>
     </ScrollView>
     <View style={s.scrollControls}>
@@ -473,6 +507,13 @@ const s = StyleSheet.create({
   selectionFoot:{flexDirection:'row',justifyContent:'space-between',gap:6,borderTopWidth:1,borderTopColor:C.line,paddingTop:8},
   warningPanel:{borderColor:'#72552B',backgroundColor:'#2B2418'},
   warningTitle:{fontSize:13,color:C.amber,fontWeight:'900'},
+  apiPanel:{padding:16,gap:11},
+  apiHeader:{gap:8},
+  apiTitle:{fontSize:19,color:C.white,fontWeight:'900'},
+  secretName:{backgroundColor:'#07101D',borderWidth:1,borderColor:C.line,borderRadius:10,padding:12},
+  secretCode:{fontSize:13,color:C.cyan,fontWeight:'900',letterSpacing:.5},
+  apiButton:{backgroundColor:C.greenDark,borderWidth:1,borderColor:C.green,borderRadius:12,padding:14,alignItems:'center',marginTop:3},
+  apiButtonText:{fontSize:11,color:C.green,fontWeight:'900',letterSpacing:.5},
   historyDate:{fontSize:13,color:C.cyan,fontWeight:'900'},
   historyLine:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingVertical:7,borderBottomWidth:1,borderBottomColor:C.line},
   scrollControls:{position:'absolute',right:12,bottom:76,gap:8,zIndex:20},
