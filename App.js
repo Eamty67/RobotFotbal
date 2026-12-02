@@ -296,7 +296,7 @@ export default function App(){
   try{return JSON.parse(body);}catch(e){throw new Error('Răspuns API invalid.');}
  };
  const searchManualMatch=async()=>{
-  const q=manualMatchQuery.trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\\s+/g,' ').trim();
+  const q=manualMatchQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
   if(!q){Alert.alert('Introdu meciul','Scrie numele uneia sau ambelor echipe.');return;}
   setBusy(true);setProgress('Caut meciul în scanarea zilnică salvată…');
   try{
@@ -305,7 +305,7 @@ export default function App(){
    const unique=[...new Map(pool.filter(e=>e&&(e.event_id??e.id)!==undefined).map(e=>[String(e.event_id??e.id),e])).values()];
    const tokens=q.split(' ').filter(x=>x.length>1);
    const matches=unique.map(e=>{
-    const t=eventTeams(e),hay=(t.home+' '+t.away+' '+(e.sport_name||'')+' '+(e.league_name||'')).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ');
+    const t=eventTeams(e),hay=(t.home+' '+t.away+' '+(e.sport_name||'')+' '+(e.league_name||'')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ');
     const score=tokens.reduce((n,w)=>n+(hay.includes(w)?1:0),0);
     return {event:e,score,teams:t};
    }).filter(x=>x.score===tokens.length&&eventMarketRows(x.event).length>0)
