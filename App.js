@@ -208,7 +208,7 @@ export default function App() {
       {Object.keys(sources).length ? Object.entries(sources).map(([name,v])=><View key={name} style={s.sourceLine}>
         <View style={{flex:1}}>
           <Text style={s.sourceName}>{name}</Text>
-          <Text style={s.mutedText}>{v.enabled === false ? 'Cheie API neconfigurată' : ((v.fixtures||0)+' meciuri · '+(v.odds||0)+' cote')}</Text>
+          <Text style={s.mutedText}>{v.enabled === false ? 'Cheie API opțională neconfigurată · sursele publice rămân active' : ((v.fixtures||0)+' meciuri · '+(v.odds||0)+' cote')}</Text>
         </View>
         <Pill color={v.enabled === false ? C.amber : C.green}>{v.enabled === false ? 'OPȚIONAL' : 'CONECTAT'}</Pill>
       </View>) : <Text style={s.bodyText}>Așteptăm prima actualizare a motorului de date.</Text>}
@@ -341,38 +341,30 @@ export default function App() {
   </>;
 
   const settingsScreen = <>
-    <Text style={s.pageTitle}>Conectare API</Text>
-    <Text style={s.pageSubtitle}>Adaugă cheile în GitHub Actions Secrets. Motorul AI le folosește în scanările automate, iar cheile rămân private și nu sunt incluse în APK.</Text>
+    <Text style={s.pageTitle}>Surse și date</Text>
+    <Text style={s.pageSubtitle}>AI HUB FOTBAL funcționează fără să introduci manual chei API. Colectarea publică a meciurilor și rezultatelor continuă automat.</Text>
     <Panel style={s.apiPanel}>
       <View style={s.apiHeader}>
-        <Pill color={C.cyan}>FURNIZOR DE COTE</Pill>
-        <Text style={s.apiTitle}>TheRundown API</Text>
+        <Pill color={C.green}>ACTIV · FĂRĂ CHEIE</Pill>
+        <Text style={s.apiTitle}>Open Matchday</Text>
       </View>
-      <Text style={s.bodyText}>Numele secretului trebuie să fie exact:</Text>
-      <View style={s.secretName}><Text style={s.secretCode}>THERUNDOWN_API_KEY</Text></View>
-      <Text style={s.mutedText}>După salvare, scanarea zilnică va putea prelua cotele disponibile în planul API.</Text>
-      <TouchableOpacity style={s.apiButton} onPress={()=>Linking.openURL('https://github.com/Eamty67/RobotFotbal/settings/secrets/actions')}>
-        <Text style={s.apiButtonText}>＋ ADAUGĂ API THERUNDOWN</Text>
-      </TouchableOpacity>
+      <Text style={s.bodyText}>Sursă publică pentru programul meciurilor și rezultate istorice. Datele sunt actualizate automat prin GitHub Actions.</Text>
+      <Text style={s.mutedText}>Meciurile și istoricul pot fi analizate chiar dacă nu este conectat niciun furnizor comercial.</Text>
     </Panel>
     <Panel style={s.apiPanel}>
       <View style={s.apiHeader}>
-        <Pill color={C.green}>STATISTICI ȘI MECIURI</Pill>
-        <Text style={s.apiTitle}>API-Football</Text>
+        <Pill color={C.amber}>OPȚIONAL · NECONECTAT</Pill>
+        <Text style={s.apiTitle}>Furnizori externi de cote și statistici</Text>
       </View>
-      <Text style={s.bodyText}>Numele secretului recomandat:</Text>
-      <View style={s.secretName}><Text style={s.secretCode}>API_FOOTBALL_KEY</Text></View>
-      <Text style={s.mutedText}>Este acceptat și numele alternativ APISPORTS_KEY. Folosește unul singur, cu cheia API-Football.</Text>
-      <TouchableOpacity style={s.apiButton} onPress={()=>Linking.openURL('https://github.com/Eamty67/RobotFotbal/settings/secrets/actions')}>
-        <Text style={s.apiButtonText}>＋ ADAUGĂ API-FOOTBALL</Text>
-      </TouchableOpacity>
+      <Text style={s.bodyText}>TheRundown și API-Football pot furniza cote, statistici detaliate, date despre jucători și indisponibilități, dar necesită autentificare la furnizor. Nu îți cerem să introduci chei în aplicație și nu le vom inventa.</Text>
+      <Text style={s.mutedText}>Fără un flux public autorizat de cote live, aplicația va afișa zero cote și nu va genera bilete cu prețuri fictive. Analiza statistică disponibilă rămâne activă.</Text>
     </Panel>
     <Panel style={s.warningPanel}>
-      <Text style={s.warningTitle}>Important</Text>
-      <Text style={s.bodyText}>Butonul deschide pagina privată de secrete a repository-ului GitHub. Acolo apasă „New repository secret”, introdu numele exact afișat mai sus și lipește cheia furnizorului. Nu trimite cheia în conversație și nu o introduce în codul aplicației. După salvare, pornește workflow-ul „Daily AI football scan and learning” din GitHub Actions pentru a testa integrarea.</Text>
+      <Text style={s.warningTitle}>Regula de siguranță a datelor</Text>
+      <Text style={s.bodyText}>Probabilitățile estimate de AI, cotele reale ale bookmakerilor și cotele istorice sunt categorii diferite. Aplicația nu trebuie să le amestece. Un bilet poate fi creat numai din cote reale, actuale și verificate; dacă nu există suficiente selecții, va afișa că datele sunt insuficiente.</Text>
     </Panel>
   </>;
-
+ 
   const historyScreen = <>
     <Text style={s.pageTitle}>Istoric și performanță</Text>
     <Text style={s.pageSubtitle}>Rezultatele confirmate de motor, fără rescriere retroactivă.</Text>
