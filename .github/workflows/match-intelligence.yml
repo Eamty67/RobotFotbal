@@ -39,7 +39,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No intelligence changes"
           else
-            git pull --rebase origin AI-Hub
             git commit -m "Refresh per-match form, player and market intelligence"
             git push origin AI-Hub
           fi
