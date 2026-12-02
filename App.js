@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useState, useCallback, useRef} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   SafeAreaView, ScrollView, View, Text, TouchableOpacity, TextInput,
   StyleSheet, RefreshControl, StatusBar, BackHandler, Linking
@@ -91,6 +92,37 @@ export default function App() {
   const [selected,setSelected] = useState(null);
   const scrollRef = useRef(null);
   const [previousTab,setPreviousTab] = useState('matches');
+  const [apiFootballKey,setApiFootballKey] = useState('');
+  const [theRundownKey,setTheRundownKey] = useState('');
+  const [keysSaved,setKeysSaved] = useState(false);
+  const [keysMessage,setKeysMessage] = useState('');
+
+  useEffect(() => {
+    AsyncStorage.multiGet(['ai_hub_api_football_key','ai_hub_therundown_key']).then(rows => {
+      setApiFootballKey(rows[0]?.[1] || '');
+      setTheRundownKey(rows[1]?.[1] || '');
+      setKeysSaved(Boolean((rows[0]?.[1] || '') || (rows[1]?.[1] || '')));
+    }).catch(() => setKeysMessage('Nu am putut citi cheile salvate pe acest telefon.'));
+  },[]);
+
+  const saveApiKeys = useCallback(async () => {
+    try {
+      await AsyncStorage.multiSet([
+        ['ai_hub_api_football_key',apiFootballKey.trim()],
+        ['ai_hub_therundown_key',theRundownKey.trim()]
+      ]);
+      setKeysSaved(Boolean(apiFootballKey.trim() || theRundownKey.trim()));
+      setKeysMessage('Cheile au fost salvate pe acest telefon.');
+    } catch (e) { setKeysMessage('Salvarea cheilor a eșuat. Încearcă din nou.'); }
+  },[apiFootballKey,theRundownKey]);
+
+  const clearApiKeys = useCallback(async () => {
+    try {
+      await AsyncStorage.multiRemove(['ai_hub_api_football_key','ai_hub_therundown_key']);
+      setApiFootballKey(''); setTheRundownKey(''); setKeysSaved(false);
+      setKeysMessage('Cheile au fost șterse de pe acest telefon.');
+    } catch (e) { setKeysMessage('Nu am putut șterge cheile.'); }
+  },[]);
 
   const goBack = useCallback(() => {
     if (tab === 'analysis') {
@@ -341,27 +373,43 @@ export default function App() {
   </>;
 
   const settingsScreen = <>
-    <Text style={s.pageTitle}>Surse și date</Text>
-    <Text style={s.pageSubtitle}>AI HUB FOTBAL funcționează fără să introduci manual chei API. Colectarea publică a meciurilor și rezultatelor continuă automat.</Text>
+    <Text style={s.pageTitle}>Setări și chei API</Text>
+    <Text style={s.pageSubtitle}>Introdu aici cheile furnizorilor la care ai cont. Cheile sunt salvate pe acest telefon și câmpurile sunt mascate.</Text>
     <Panel style={s.apiPanel}>
       <View style={s.apiHeader}>
-        <Pill color={C.green}>ACTIV · FĂRĂ CHEIE</Pill>
+        <Pill color={C.cyan}>SURSA PUBLICĂ · FĂRĂ CHEIE</Pill>
         <Text style={s.apiTitle}>Open Matchday</Text>
       </View>
-      <Text style={s.bodyText}>Sursă publică pentru programul meciurilor și rezultate istorice. Datele sunt actualizate automat prin GitHub Actions.</Text>
-      <Text style={s.mutedText}>Meciurile și istoricul pot fi analizate chiar dacă nu este conectat niciun furnizor comercial.</Text>
+      <Text style={s.bodyText}>Furnizează programul meciurilor și rezultate istorice. Rămâne activă fără cheie API.</Text>
     </Panel>
     <Panel style={s.apiPanel}>
       <View style={s.apiHeader}>
-        <Pill color={C.amber}>OPȚIONAL · NECONECTAT</Pill>
-        <Text style={s.apiTitle}>Furnizori externi de cote și statistici</Text>
+        <Pill color={apiFootballKey.trim()?C.green:C.amber}>{apiFootballKey.trim()?'CHEIE INTRODUSĂ':'CHEIE NEINTRODUSĂ'}</Pill>
+        <Text style={s.apiTitle}>API-Football</Text>
       </View>
-      <Text style={s.bodyText}>TheRundown și API-Football pot furniza cote, statistici detaliate, date despre jucători și indisponibilități, dar necesită autentificare la furnizor. Nu îți cerem să introduci chei în aplicație și nu le vom inventa.</Text>
-      <Text style={s.mutedText}>Fără un flux public autorizat de cote live, aplicația va afișa zero cote și nu va genera bilete cu prețuri fictive. Analiza statistică disponibilă rămâne activă.</Text>
+      <Text style={s.mutedText}>Cheia API-Football / API-Sports</Text>
+      <TextInput value={apiFootballKey} onChangeText={setApiFootballKey} placeholder="Introdu cheia API-Football" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.apiKeyInput}/>
+    </Panel>
+    <Panel style={s.apiPanel}>
+      <View style={s.apiHeader}>
+        <Pill color={theRundownKey.trim()?C.green:C.amber}>{theRundownKey.trim()?'CHEIE INTRODUSĂ':'CHEIE NEINTRODUSĂ'}</Pill>
+        <Text style={s.apiTitle}>TheRundown</Text>
+      </View>
+      <Text style={s.mutedText}>Cheia API TheRundown v2</Text>
+      <TextInput value={theRundownKey} onChangeText={setTheRundownKey} placeholder="Introdu cheia TheRundown" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.apiKeyInput}/>
+    </Panel>
+    <TouchableOpacity style={s.primaryButton} onPress={saveApiKeys}>
+      <Text style={s.primaryButtonText}>SALVEAZĂ CHEILE PE TELEFON</Text>
+    </TouchableOpacity>
+    {keysMessage ? <Text style={[s.bodyText,{color:keysMessage.includes('eșuat')||keysMessage.includes('Nu am')?C.red:C.green}]}>{keysMessage}</Text> : null}
+    {keysSaved ? <TouchableOpacity onPress={clearApiKeys} style={s.secondaryButton}><Text style={s.secondaryButtonText}>ȘTERGE CHEILE SALVATE</Text></TouchableOpacity> : null}
+    <Panel style={s.warningPanel}>
+      <Text style={s.warningTitle}>Important – cum sunt folosite cheile</Text>
+      <Text style={s.bodyText}>Cheile introduse aici sunt salvate local pe telefon. Ele NU sunt trimise automat către GitHub Actions și, în această versiune, colectorul de date din GitHub încă citește cheile din secretele GitHub. Salvarea în aplicație nu activează singură colectarea cotelor pe server. Nu trimite cheile nimănui și nu publica capturi în care sunt vizibile.</Text>
     </Panel>
     <Panel style={s.warningPanel}>
       <Text style={s.warningTitle}>Regula de siguranță a datelor</Text>
-      <Text style={s.bodyText}>Probabilitățile estimate de AI, cotele reale ale bookmakerilor și cotele istorice sunt categorii diferite. Aplicația nu trebuie să le amestece. Un bilet poate fi creat numai din cote reale, actuale și verificate; dacă nu există suficiente selecții, va afișa că datele sunt insuficiente.</Text>
+      <Text style={s.bodyText}>Aplicația va afișa numai cote reale furnizate de surse. Probabilitățile AI și cotele bookmakerilor sunt lucruri diferite; nu vom completa piețele cu valori inventate.</Text>
     </Panel>
   </>;
  
@@ -500,6 +548,9 @@ const s = StyleSheet.create({
   warningPanel:{borderColor:'#72552B',backgroundColor:'#2B2418'},
   warningTitle:{fontSize:13,color:C.amber,fontWeight:'900'},
   apiPanel:{padding:16,gap:11},
+  apiKeyInput:{backgroundColor:'#091525',borderWidth:1,borderColor:C.line,borderRadius:11,paddingHorizontal:13,paddingVertical:12,color:C.white,fontSize:13},
+  secondaryButton:{borderWidth:1,borderColor:C.red+'88',borderRadius:12,padding:13,alignItems:'center'},
+  secondaryButtonText:{color:C.red,fontSize:11,fontWeight:'900',letterSpacing:.5},
   apiHeader:{gap:8},
   apiTitle:{fontSize:19,color:C.white,fontWeight:'900'},
   secretName:{backgroundColor:'#07101D',borderWidth:1,borderColor:C.line,borderRadius:10,padding:12},
