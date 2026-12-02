@@ -84,7 +84,9 @@ def fetch_api_football():
       if not home or not away: continue
       dt=fx.get("date","")
       fixtures.append({"date":dt[:10],"time":dt[11:16],"home":home,"away":away,
-        "competition":league.get("name",""),"fixtureId":fx.get("id"),"source":"API-Football"})
+        "competition":league.get("name",""),"fixtureId":fx.get("id"),
+        "homeTeamId":(teams.get("home") or {}).get("id"),"awayTeamId":(teams.get("away") or {}).get("id"),
+        "leagueId":league.get("id"),"season":league.get("season"),"source":"API-Football"})
     # One odds request per date keeps within the free quota; retain every supplied market.
     for day in range(8):
       d=(TODAY+timedelta(days=day)).isoformat()
