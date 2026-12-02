@@ -4,6 +4,7 @@ on:
     branches: [AI-Hub]
     paths:
       - 'scripts/match_intelligence.py'
+      - 'data/football-data.json'
       - '.github/workflows/match-intelligence.yml'
   schedule:
     - cron: '0 */6 * * *'
