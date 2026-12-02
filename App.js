@@ -75,6 +75,8 @@ const BAD=['handicap','spread','correct score','exact score','player prop','goal
 const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','goal band','goal bands','goal ranges','total goals range','total goal range','goals scored range','both teams','btts','gg','team total','first half','second half','half time','halftime','half-time','1st half','2nd half','first period','second period','over 2.5','3+','three or more','btts or','both teams to score or'];
 const norm=x=>String(x||'').toLowerCase();
 const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1',STORE_MANUAL_TICKETS='manual_tickets_v1';
+const STORE_DAILY_SCAN='daily_scan_cache_v1',STORE_DAILY_CATALOG='daily_catalog_cache_v1';
+const localDayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const API_MIN_INTERVAL=1300; // Free tier: max 1 request/sec; throttling is enforced in request().
 let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
@@ -255,6 +257,18 @@ function ticketProbability(t){return Number.isFinite(t.chance)?t.chance:arr(t.le
 export default function App(){
  const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('analiza'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null),[manualTickets,setManualTickets]=useState([[],[]]);
  useEffect(()=>{let mounted=true;(async()=>{try{const k=await AsyncStorage.getItem('api_key'),h=await AsyncStorage.getItem('history'),st=JSON.parse(await AsyncStorage.getItem(STORE_TICKETS)||'[]'),sm=JSON.parse(await AsyncStorage.getItem(STORE_MATCHES)||'[]'),mt=JSON.parse(await AsyncStorage.getItem(STORE_MANUAL_TICKETS)||'[[],[]]'),kept=cleanExpiredTickets(st),keptMatches=pruneMatches(sm,kept);if(!mounted)return;if(k){setKey(k);setSaved(true);}if(h)setHistory(JSON.parse(h));setSavedTickets(kept);setSavedMatches(keptMatches);const validManual=Array.isArray(mt)?[arr(mt[0]).filter(p=>Number.isFinite(Number(p.odd))&&Number(p.odd)>=MIN_ODD&&Number(p.odd)<=MAX_ODD),arr(mt[1]).filter(p=>Number.isFinite(Number(p.odd))&&Number(p.odd)>=MIN_ODD&&Number(p.odd)<=MAX_ODD)]:[[],[]];setManualTickets(validManual);if(JSON.stringify(validManual)!==JSON.stringify(Array.isArray(mt)?mt:[[],[]]))await AsyncStorage.setItem(STORE_MANUAL_TICKETS,JSON.stringify(validManual));if(kept.length!==st.length)await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));if(keptMatches.length!==sm.length)await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));}catch(e){if(mounted)setStatus('Eroare la datele salvate: '+e.message);}})();const timer=setInterval(()=>setSavedTickets(prev=>{const next=cleanExpiredTickets(prev);if(next.length!==prev.length){AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(next));setSavedMatches(old=>{const keep=pruneMatches(old,next);AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keep));return keep;});}return next;}),60000);return()=>{mounted=false;clearInterval(timer);};},[]);
+ useEffect(()=>{(async()=>{try{
+  const day=localDayKey();
+  const catalog=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_CATALOG)||'null');
+  if(catalog?.day===day){setSports(arr(catalog.sports));setMarkets(arr(catalog.markets));setCatalogCount(arr(catalog.markets).length);setEligibleCount(arr(catalog.markets).filter(eligible).length);}
+  const cache=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_SCAN)||'null');
+  if(cache?.day===day&&Array.isArray(cache.events)){
+   setSports(arr(cache.sports));setMarkets(arr(cache.markets));setEvents(cache.events.filter(e=>eventMarketRows(e).length>0));
+   setCatalogCount(arr(cache.markets).length);setEligibleCount(arr(cache.markets).filter(eligible).length);
+   setLastUpdate(new Date(cache.scannedAt||Date.now()).toLocaleString());
+   setStatus('Scanarea zilnică este disponibilă local: '+cache.events.length+' meciuri salvate. Cererile noi vor folosi aceste date fără apel API.');
+  }
+ }catch(e){setStatus('Nu am putut încărca memoria scanării zilnice: '+e.message);}})();},[]);
  const request=async(path)=>{
   const savedUntil=Number(await AsyncStorage.getItem(STORE_API_COOLDOWN)||0);
   if(savedUntil>Date.now()){
@@ -283,9 +297,47 @@ export default function App(){
  const removeManualPick=(ticketIndex,pickIndex)=>{setManualTickets(prev=>{const next=[arr(prev[0]),arr(prev[1])];next[ticketIndex]=next[ticketIndex].filter((_,i)=>i!==pickIndex);AsyncStorage.setItem(STORE_MANUAL_TICKETS,JSON.stringify(next));return next;});};
  const clearManualTicket=ticketIndex=>{Alert.alert('Golești biletul '+(ticketIndex+1)+'?','Toate selecțiile manuale de pe acest bilet vor fi șterse.',[{text:'Renunță',style:'cancel'},{text:'Golește',style:'destructive',onPress:()=>setManualTickets(prev=>{const next=[arr(prev[0]),arr(prev[1])];next[ticketIndex]=[];AsyncStorage.setItem(STORE_MANUAL_TICKETS,JSON.stringify(next));return next;})}]);};
  const saveKey=async()=>{if(!key.trim()){Alert.alert('Cheie lipsă','Introdu cheia API.');return;}await AsyncStorage.setItem('api_key',key.trim());setSaved(true);setStatus('Cheia a fost salvată local pe telefon.');};
- const loadCatalog=async()=>{if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia TheRundown.');setBusy(true);try{const s=await request('/sports');await new Promise(r=>setTimeout(r,1100));const m=await request('/markets');const ss=arr(s.sports||s.data||s);const mm=arr(m.markets||m.data||m);setSports(ss);setMarkets(mm);const elig=mm.filter(eligible);setCatalogCount(mm.length);setEligibleCount(elig.length);setStatus('Catalog încărcat: '+ss.length+' competiții în catalog, '+mm.length+' piețe totale; se vor folosi numai piețele eligibile la meciuri din Europa.');}catch(e){setStatus(e.message);}finally{setBusy(false);}};
+ const loadCatalog=async()=>{
+  if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia TheRundown.');
+  setBusy(true);
+  try{
+   const day=localDayKey();
+   const cached=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_CATALOG)||'null');
+   if(cached?.day===day&&Array.isArray(cached.sports)&&Array.isArray(cached.markets)){
+    setSports(cached.sports);setMarkets(cached.markets);
+    const elig=cached.markets.filter(eligible);setCatalogCount(cached.markets.length);setEligibleCount(elig.length);
+    setStatus('Catalogul zilnic este deja salvat: '+cached.sports.length+' competiții și '+cached.markets.length+' piețe. Nu s-a consumat niciun credit API.');
+    return;
+   }
+   const s=await request('/sports');const m=await request('/markets');
+   const ss=arr(s.sports||s.data||s),mm=arr(m.markets||m.data||m);
+   await AsyncStorage.setItem(STORE_DAILY_CATALOG,JSON.stringify({day,sports:ss,markets:mm,savedAt:new Date().toISOString()}));
+   setSports(ss);setMarkets(mm);const elig=mm.filter(eligible);setCatalogCount(mm.length);setEligibleCount(elig.length);
+   setStatus('Catalog zilnic salvat: '+ss.length+' competiții, '+mm.length+' piețe totale. Nu va fi cerut din nou API-ului astăzi.');
+  }catch(e){setStatus(e.message);}finally{setBusy(false);}
+ };
  const analyze=async()=>{
    if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');
+   const day=localDayKey();
+   const dailyCache=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_SCAN)||'null');
+   if(dailyCache?.day===day&&Array.isArray(dailyCache.events)){
+    setBusy(true);setProgress('Folosesc scanarea zilnică salvată. Nu apelez TheRundown…');
+    try{
+     const cachedEvents=dailyCache.events;
+     setSports(dailyCache.sports||[]);setMarkets(dailyCache.markets||[]);
+     setCatalogCount(arr(dailyCache.markets).length);setEligibleCount(arr(dailyCache.markets).filter(eligible).length);
+     const visible=cachedEvents.filter(e=>eventMarketRows(e).length>0);
+     setEvents(visible);
+     const picks=collectPicks(cachedEvents),built=buildTickets(picks);
+     const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));
+     const stored=cleanExpiredTickets([...added,...savedTickets]);setSavedTickets(stored);
+     await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));
+     setTickets(built);setLastUpdate(new Date(dailyCache.scannedAt||Date.now()).toLocaleString());
+     setStatus('Scanarea de astăzi reutilizată: '+cachedEvents.length+' meciuri memorate · '+picks.length+' selecții eligibile · '+built.length+' bilete generate. 0 solicitări API pentru scanare.');
+    }catch(e){setStatus('Eroare la folosirea scanării salvate: '+e.message);}
+    finally{setProgress('');setBusy(false);}
+    return;
+   }
    if(!markets.length)return Alert.alert('Catalog necesar','Apasă mai întâi „Încarcă catalogul”.');
    setBusy(true);setEvents([]);setTickets([]);setProgress('Pregătesc piețele eligibile din catalog…');
    try{
@@ -369,6 +421,8 @@ export default function App(){
      setEvents(current);
     }
     const ev=[...allEvents.values()];
+    const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,events:ev,stats:{competitions:soccer.length,calendarTasks:tasks.length,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
+    await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(dailySnapshot));
     const picks=collectPicks(ev);
     const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
     const cached=withOdds.map(e=>({...e,event_date:eventTime(e)}));
@@ -389,7 +443,21 @@ export default function App(){
 const openPopularMatches=async()=>{try{await Linking.openURL('https://www.actionnetwork.com/soccer/public-betting');}catch(e){Alert.alert('Sursa nu poate fi deschisă','Deschide manual https://www.actionnetwork.com/soccer/public-betting');}};
   const generateManual=async()=>{if(busy)return;const source=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()];if(!source.length){Alert.alert('Nu există meciuri','Scanează mai întâi meciurile și încarcă datele cu cote.');return;}setBusy(true);setProgress('Construiesc biletele din meciurile deja salvate. Nu se apelează API-ul…');try{const picks=collectPicks(source),built=buildTickets(picks);if(!built.length){setTickets([]);setStatus('Nu se poate construi niciun bilet care să respecte simultan cota totală minimă 40, cotele individuale între 1.10 și 1.50 și maximum 30 selecții. Nu au fost inventate selecții.');return;}const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));const stored=cleanExpiredTickets([...added,...savedTickets]);setSavedTickets(stored);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));setTickets(built);setStatus('Generare manuală terminată: '+built.length+' bilete complete din '+source.length+' meciuri salvate și '+picks.length+' selecții eligibile.');setTab('analiza');}catch(e){setStatus('Eroare la generarea manuală: '+e.message);}finally{setProgress('');setBusy(false);}};
  const deleteAllTickets=()=>{Alert.alert('Ștergi toate biletele?','Vor fi șterse biletele generate și biletele personale salvate pe acest telefon. Istoricul arhivat nu va fi modificat.',[{text:'ANULEAZĂ',style:'cancel'},{text:'ȘTERGE TOATE',style:'destructive',onPress:async()=>{try{setTickets([]);setSavedTickets([]);setSavedMatches([]);setManualTickets([[],[]]);await AsyncStorage.multiRemove([STORE_TICKETS,STORE_MATCHES,STORE_MANUAL_TICKETS]);setStatus('Toate biletele active și selecțiile personale au fost șterse. Istoricul arhivat a fost păstrat.');}catch(e){setStatus('Eroare la ștergerea biletelor: '+e.message);}}}]);};
- const verifySaved=async()=>{if(!savedTickets.length)return Alert.alert('Nu există bilete','Nu ai bilete salvate.');setBusy(true);setProgress('Verific rezultatele meciurilor salvate…');try{const ids=[...new Set(savedTickets.flatMap(t=>t.legs.map(p=>p.eventId)).filter(Boolean))],map=new Map(savedMatches.map(e=>[String(e.event_id),e]));let count=0;for(const id of ids){const old=map.get(String(id));if(!old)continue;const kick=new Date(eventTime(old)||0).getTime();if(kick>Date.now())continue;try{const r=await request('/events/'+encodeURIComponent(id)+'?affiliate_ids=0');map.set(String(id),{...old,...(r.event||r.data||r)});count++;}catch(e){if(String(e.message).includes('429'))throw e;}if(count<ids.length)await new Promise(r=>setTimeout(r,1100));setProgress('Meciuri verificate: '+count+'/'+ids.length);}const next=savedTickets.map(t=>({...t,legs:t.legs.map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}));const kept=cleanExpiredTickets(next),matches=pruneMatches([...map.values()],kept);setSavedTickets(kept);setSavedMatches(matches);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(matches));setProgress('');setStatus('Verificare terminată. Meciuri actualizate: '+count+'.');}catch(e){setProgress('');setStatus('Verificare oprită: '+e.message);}finally{setBusy(false);}};
+ const verifySaved=async()=>{
+  if(!savedTickets.length)return Alert.alert('Nu există bilete','Nu ai bilete salvate.');
+  setBusy(true);setProgress('Verific rezultatele folosind numai scorurile deja salvate…');
+  try{
+   const map=new Map(savedMatches.map(e=>[String(e.event_id),e]));
+   const next=savedTickets.map(t=>({...t,legs:t.legs.map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}));
+   const kept=cleanExpiredTickets(next),matches=pruneMatches([...map.values()],kept);
+   setSavedTickets(kept);setSavedMatches(matches);
+   await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));
+   await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(matches));
+   setProgress('');
+   setStatus('Verificare locală terminată. Nu s-a apelat API-ul. Rezultatele se actualizează la următoarea scanare zilnică.');
+  }catch(e){setProgress('');setStatus('Verificare locală oprită: '+e.message);}
+  finally{setBusy(false);}
+ };
  const dotColor=s=>s==='won'?'#35d17b':s==='lost'?'#ff5252':s==='void'?'#aab4c0':'#ffd34e';
  const dotLabel=s=>s==='won'?'CÂȘTIGAT':s==='lost'?'PIERDUT':s==='void'?'ANULAT':'ÎN AȘTEPTARE';
  const totalEvents=events.length;
