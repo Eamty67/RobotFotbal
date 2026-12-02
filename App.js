@@ -582,3 +582,4 @@ const s = StyleSheet.create({
   navIndicatorSpace:{height:4,marginTop:1},
   footer:{fontSize:8,color:'#62748D',textAlign:'center',letterSpacing:.7,marginTop:10,marginBottom:8}
 });
+// Trigger a fresh Android APK workflow for the current AI Hub screen.
