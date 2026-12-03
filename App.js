@@ -79,6 +79,7 @@ export default function App() {
   const mateiBusyRef = useRef(false);
   const mateiRestartRef = useRef(null);
   const mateiHistoryRef = useRef([]);
+  const mateiInteractionIdRef = useRef(null);
 
   useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
@@ -165,18 +166,37 @@ export default function App() {
     if(!geminiKey){setMateiStatus('Lipsește cheia Gemini. Adaug-o în Setări.');return;}
     mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Matei se gândește…');
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
-    const next=[...mateiHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-16);
     setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
-        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},
-        body:JSON.stringify({system_instruction:{parts:[{text:'Ești Matei, asistent vocal personal în limba română. Răspunde natural, clar și concis la orice întrebare, nu doar despre fotbal. Dacă nu știi sau nu ai acces la informații live, spune sincer. Nu inventa vremea, scoruri sau informații actuale.'}]},contents:next,generationConfig:{temperature:0.65,maxOutputTokens:700}})
+      const requestBody={
+        model:'gemini-3.5-flash-lite',
+        input:question,
+        system_instruction:'Ești Matei, asistent vocal personal în limba română. Răspunde natural, clar și concis la orice întrebare, nu doar despre fotbal. Dacă nu știi sau nu ai acces la informații live, spune sincer. Nu inventa vremea, scoruri sau informații actuale.',
+        generation_config:{max_output_tokens:700}
+      };
+      if(mateiInteractionIdRef.current) requestBody.previous_interaction_id=mateiInteractionIdRef.current;
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+        method:'POST',
+        headers:{
+          'Content-Type':'application/json',
+          'x-goog-api-key':geminiKey.trim(),
+          'Api-Revision':'2026-05-20'
+        },
+        body:JSON.stringify(requestBody)
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
-      const answer=data.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
-      if(!answer)throw new Error('Gemini nu a returnat un răspuns.');
-      mateiHistoryRef.current=[...next,{role:'model',parts:[{text:answer}]}].slice(-16);
+      const stepTexts=(data.steps||[])
+        .filter(step=>step.type==='model_output')
+        .flatMap(step=>Array.isArray(step.content)?step.content:[])
+        .filter(part=>part.type==='text'&&part.text)
+        .map(part=>part.text);
+      const outputTexts=(data.outputs||[])
+        .filter(part=>part.type==='text'&&part.text)
+        .map(part=>part.text);
+      const answer=String(data.output_text||[...stepTexts,...outputTexts].join('')||'').trim();
+      if(!answer)throw new Error('Gemini a răspuns fără text. Verifică accesul modelului în Google AI Studio.');
+      if(data.id)mateiInteractionIdRef.current=data.id;
       setMateiMessages(old=>[...old,{role:'model',text:answer}]);
       setMateiStatus('Matei răspunde vocal…');
       Speech.stop();
