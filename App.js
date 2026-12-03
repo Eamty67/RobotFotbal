@@ -106,7 +106,7 @@ export default function App() {
   const loadFeed = useCallback(async () => {
     setBusy(true);
     try {
-      const response = await fetch(FEED_URL,{headers:{'Cache-Control':'no-cache'}});
+      const response = await fetch(FEED_URL+'?v='+Date.now(),{headers:{'Cache-Control':'no-store, no-cache, max-age=0','Pragma':'no-cache'}});
       if (!response.ok) throw new Error('Feed indisponibil ('+response.status+')');
       const data = await response.json();
       const list = Array.isArray(data.fixtures) ? data.fixtures : [];
@@ -319,7 +319,7 @@ export default function App() {
         <View style={s.stats}>
           <Panel style={s.stat}><Text style={s.statValue}>{todays.length}</Text><Text style={s.muted}>Meciuri azi</Text></Panel>
           <Panel style={s.stat}><Text style={s.statValue}>{nextDays.length}</Text><Text style={s.muted}>În următoarele 7 zile</Text></Panel>
-          <Panel style={s.stat}><Text style={s.statValue}>{feed?.odds?.length ?? odds.length}</Text><Text style={s.muted}>Cote preluate</Text></Panel>
+          <Panel style={s.stat}><Text style={s.statValue}>{Math.max(Array.isArray(feed?.odds)?feed.odds.length:0,Number(feed?.sources?.TheRundown?.odds)||0,odds.length)}</Text><Text style={s.muted}>Cote preluate</Text></Panel>
         </View>
         <Heading right={<Button title="Vezi toate ›" kind="ghost" small onPress={()=>setTab('matches')}/>}>Meciuri de astăzi</Heading>
         {todays.slice(0,6).map((m,i)=><MatchCard key={m.fixtureId||i} match={m} onPress={()=>loadOdds(m)}/>)}
