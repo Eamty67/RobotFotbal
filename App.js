@@ -81,7 +81,6 @@ export default function App() {
   const princessBusyRef = useRef(false);
   const princessRestartRef = useRef(null);
   const princessHistoryRef = useRef([]);
-  const princessInteractionIdRef = useRef(null);
 
   useSpeechRecognitionEvent('start',()=>{setPrințesaListening(true);setPrințesaStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
@@ -170,36 +169,22 @@ export default function App() {
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     setPrințesaMessages(old=>[...old,{role:'user',text:question}]);
     try{
-      const requestBody={
-        model:'gemini-3.5-flash-lite',
-        input:question,
-        system_instruction:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
-        tools:[{type:'google_search'}],
-        generation_config:{max_output_tokens:700}
-      };
-      if(princessInteractionIdRef.current) requestBody.previous_interaction_id=princessInteractionIdRef.current;
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+      const history=[...princessHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-20);
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
         method:'POST',
-        headers:{
-          'Content-Type':'application/json',
-          'x-goog-api-key':geminiKey.trim(),
-          'Api-Revision':'2026-05-20'
-        },
-        body:JSON.stringify(requestBody)
+        headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},
+        body:JSON.stringify({
+          system_instruction:{parts:[{text:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin Google Search: pentru întrebări factuale, informații care se pot schimba, vreme, știri, evenimente, prețuri și orice subiect actual, folosește căutarea web înainte de răspuns și bazează-te pe rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație. Nu inventa date live. Dacă nu poți verifica online, spune clar acest lucru.'}]},
+          contents:history,
+          tools:[{google_search:{}}],
+          generationConfig:{temperature:0.65,maxOutputTokens:700}
+        })
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
-      const stepTexts=(data.steps||[])
-        .filter(step=>step.type==='model_output')
-        .flatMap(step=>Array.isArray(step.content)?step.content:[])
-        .filter(part=>part.type==='text'&&part.text)
-        .map(part=>part.text);
-      const outputTexts=(data.outputs||[])
-        .filter(part=>part.type==='text'&&part.text)
-        .map(part=>part.text);
-      const answer=String(data.output_text||[...stepTexts,...outputTexts].join('')||'').trim();
-      if(!answer)throw new Error('Gemini a răspuns fără text. Verifică accesul modelului în Google AI Studio.');
-      if(data.id)princessInteractionIdRef.current=data.id;
+      const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('').trim();
+      if(!answer)throw new Error('Gemini nu a returnat un răspuns text.');
+      princessHistoryRef.current=[...history,{role:'model',parts:[{text:answer}]}].slice(-20);
       setPrințesaMessages(old=>[...old,{role:'model',text:answer}]);
       setPrințesaStatus('Prințesa răspunde vocal…');
       Speech.stop();
@@ -240,23 +225,18 @@ export default function App() {
     if(!key){setGeminiTestStatus('Introdu cheia Gemini în câmp înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Gemini, apoi apasă Testează Gemini.');return;}
     setGeminiTestBusy(true);setGeminiTestStatus('Se verifică cheia și conexiunea Gemini…');
     try{
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
-          model:'gemini-3.5-flash-lite',
-          input:'Răspunde exact: Conexiunea Gemini funcționează.',
-          system_instruction:'Răspunde în limba română, foarte scurt.',
-          generation_config:{max_output_tokens:80}
+          contents:[{role:'user',parts:[{text:'Răspunde exact: Conexiunea Gemini funcționează.'}]}],
+          tools:[{google_search:{}}],
+          generationConfig:{maxOutputTokens:80}
         })
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
-      const answer=String(data.output_text||(data.steps||[])
-        .filter(step=>step.type==='model_output')
-        .flatMap(step=>Array.isArray(step.content)?step.content:[])
-        .filter(part=>part.type==='text'&&part.text)
-        .map(part=>part.text).join('')||'').trim();
+      const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('').trim();
       if(!answer)throw new Error('Google nu a returnat un răspuns text. Răspuns API: '+JSON.stringify(data).slice(0,500));
       await AsyncStorage.setItem('aihub.gemini.key.v1',key);
       setGeminiKey(key);setGeminiDraft(key);
