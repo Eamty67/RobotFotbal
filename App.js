@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet, Linking} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
@@ -262,11 +262,10 @@ function ticketProbability(t){return Number.isFinite(t.chance)?t.chance:arr(t.le
 function ticketSignature(t){return arr(t.legs).map(p=>String(p.eventId)+'|'+String(p.marketId)+'|'+String(p.selection)+'|'+String(p.book)).sort().join('||');}
 function mergeTicketsUnique(list){const map=new Map();for(const t of arr(list)){const k=ticketSignature(t);if(!map.has(k))map.set(k,t);}return cleanExpiredTickets([...map.values()]);}
 export default function App(){
- const mateiSessionRef=useRef(false),mateiBusyRef=useRef(false),mateiRestartTimerRef=useRef(null);
- const [key,setKey=useState(''),[saved,setSaved]=useState(false),[mateiKey,setMateiKey]=useState(''),[mateiKeySaved,setMateiKeySaved]=useState(false),[mateiMessages,setMateiMessages]=useState([{role:'model',text:'Salut! Eu sunt Matei, asistentul AI HUB FOTBAL. Întreabă-mă despre meciuri, echipe, statistici sau despre aplicație.'}]),[mateiInput,setMateiInput]=useState(''),[mateiListening,setMateiListening]=useState(false),[mateiThinking,setMateiThinking]=useState(false),[mateiVoiceStatus,setMateiVoiceStatus]=useState('Apasă microfonul și vorbește cu mine în română.'),[footballKey,setFootballKey]=useState(''),[footballSaved,setFootballSaved]=useState(false),[footballStatus,setFootballStatus]=useState('Cheia API-Football nu este configurată.'),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('hub'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null),[manualTickets,setManualTickets]=useState([[],[],[]]),[manualMatchQuery,setManualMatchQuery]=useState(''),[manualMatchDate,setManualMatchDate]=useState(localDayKey()),[manualCalcMatches,setManualCalcMatches]=useState([]),[manualCalcSelectedId,setManualCalcSelectedId]=useState(null),[manualCalcStatus,setManualCalcStatus]=useState('Introdu echipele și data, apoi apasă CAUTĂ MECIUL PE INTERNET.');
+ const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[mateiKey,setMateiKey]=useState(''),[mateiKeySaved,setMateiKeySaved]=useState(false),[mateiMessages,setMateiMessages]=useState([{role:'model',text:'Salut! Eu sunt Matei, asistentul AI HUB FOTBAL. Întreabă-mă despre meciuri, echipe, statistici sau despre aplicație.'}]),[mateiInput,setMateiInput]=useState(''),[mateiListening,setMateiListening]=useState(false),[mateiThinking,setMateiThinking]=useState(false),[mateiVoiceStatus,setMateiVoiceStatus]=useState('Apasă microfonul și vorbește cu mine în română.'),[footballKey,setFootballKey]=useState(''),[footballSaved,setFootballSaved]=useState(false),[footballStatus,setFootballStatus]=useState('Cheia API-Football nu este configurată.'),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('hub'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null),[manualTickets,setManualTickets]=useState([[],[],[]]),[manualMatchQuery,setManualMatchQuery]=useState(''),[manualMatchDate,setManualMatchDate]=useState(localDayKey()),[manualCalcMatches,setManualCalcMatches]=useState([]),[manualCalcSelectedId,setManualCalcSelectedId]=useState(null),[manualCalcStatus,setManualCalcStatus]=useState('Introdu echipele și data, apoi apasă CAUTĂ MECIUL PE INTERNET.');
  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiVoiceStatus('Te ascult…');});
- useSpeechRecognitionEvent('end',()=>{setMateiListening(false);if(mateiSessionRef.current&&!mateiBusyRef.current){clearTimeout(mateiRestartTimerRef.current);mateiRestartTimerRef.current=setTimeout(()=>startMateiRecognition(),700);}});
- useSpeechRecognitionEvent('error',event=>{setMateiListening(false);setMateiVoiceStatus('Microfon: '+(event.message||event.error||'recunoașterea vocală nu este disponibilă.'));if(mateiSessionRef.current){mateiSessionRef.current=false;clearTimeout(mateiRestartTimerRef.current);}});
+ useSpeechRecognitionEvent('end',()=>setMateiListening(false));
+ useSpeechRecognitionEvent('error',event=>{setMateiListening(false);setMateiVoiceStatus('Microfon: '+(event.message||event.error||'recunoașterea vocală nu este disponibilă.'));});
  useSpeechRecognitionEvent('result',event=>{const transcript=event.results?.[0]?.transcript||'';if(transcript){setMateiInput(transcript);if(event.isFinal)askMatei(transcript);}});
  useEffect(()=>{let mounted=true;(async()=>{try{const k=await AsyncStorage.getItem('api_key'),mk=await SecureStore.getItemAsync('matei_gemini_key').catch(()=>null)||await AsyncStorage.getItem('matei_gemini_key'),fk=await AsyncStorage.getItem('api_football_key'),h=await AsyncStorage.getItem('history'),st=JSON.parse(await AsyncStorage.getItem(STORE_TICKETS)||'[]'),sm=JSON.parse(await AsyncStorage.getItem(STORE_MATCHES)||'[]'),mt=JSON.parse(await AsyncStorage.getItem(STORE_MANUAL_TICKETS)||'[[],[],[]]'),kept=cleanExpiredTickets(st),keptMatches=pruneMatches(sm,kept);if(!mounted)return;if(k){setKey(k);setSaved(true);}if(mk){setMateiKey(mk);setMateiKeySaved(true);}if(fk){setFootballKey(fk);setFootballSaved(true);setFootballStatus('Cheia API-Football este salvată pe acest telefon.');}if(h)setHistory(JSON.parse(h));setSavedTickets(kept);setSavedMatches(keptMatches);const validManual=Array.isArray(mt)?[0,1,2].map(i=>arr(mt[i]).filter(p=>Number.isFinite(Number(p.odd))&&Number(p.odd)>1)):[[],[],[]];setManualTickets(validManual);if(JSON.stringify(validManual)!==JSON.stringify(Array.isArray(mt)?[0,1,2].map(i=>arr(mt[i])):[[],[],[]]))await AsyncStorage.setItem(STORE_MANUAL_TICKETS,JSON.stringify(validManual));if(kept.length!==st.length)await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(kept));if(keptMatches.length!==sm.length)await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));}catch(e){if(mounted)setStatus('Eroare la datele salvate: '+e.message);}})();const timer=setInterval(()=>setSavedTickets(prev=>{const next=cleanExpiredTickets(prev);if(next.length!==prev.length){AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(next));setSavedMatches(old=>{const keep=pruneMatches(old,next);AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keep));return keep;});}return next;}),60000);return()=>{mounted=false;clearInterval(timer);};},[]);
  useEffect(()=>{(async()=>{try{
@@ -394,8 +393,7 @@ export default function App(){
   if(!candidate)return Alert.alert('Cheie lipsă','Introdu cheia Google Gemini înainte de test.');
   setMateiVoiceStatus('Verific cheia și conexiunea Gemini…');
   try{
-   const cleanCandidate=String(candidate).trim().replace(/^Bearer\\s+/i,'').replace(/^['\"]|['\"]$/g,'');
-   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':cleanCandidate},body:JSON.stringify({contents:[{role:'user',parts:[{text:'Răspunde exact: Conexiunea Gemini funcționează.'}]}],generationConfig:{temperature:0,maxOutputTokens:40}})});
+   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(candidate),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:'Răspunde exact: Conexiunea Gemini funcționează.'}]}],generationConfig:{temperature:0,maxOutputTokens:40}})});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error?.message||('HTTP '+response.status));
    const answer=data.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
@@ -409,9 +407,8 @@ export default function App(){
  };
  const askMatei=async(rawText)=>{
   const question=String(rawText||'').trim();
-  if(!question||mateiBusyRef.current)return;
+  if(!question||mateiThinking)return;
   if(!mateiKey.trim()){setMateiVoiceStatus('Lipsește cheia Google Gemini. Adaug-o în CONFIGURARE → MATEI.');setMateiMessages(prev=>[...prev,{role:'user',text:question},{role:'model',text:'Ca să-ți pot răspunde inteligent, configurează cheia Google Gemini în Setări → Matei. Recunoașterea vocală și vocea sunt integrate.'}]);setMateiInput('');return;}
-  mateiBusyRef.current=true;
   const next=[...mateiMessages,{role:'user',text:question}];
   setMateiMessages(next);setMateiInput('');setMateiThinking(true);setMateiVoiceStatus('Matei analizează întrebarea…');
   const matchContext=[...arr(events),...arr(savedMatches)].slice(0,12).map(e=>{const t=eventTeams(e);return t.home+' – '+t.away+'; '+(eventTime(e)||'dată indisponibilă')+'; '+eventMarketRows(e).length+' selecții cu cote returnate';}).join('\n');
@@ -419,32 +416,26 @@ export default function App(){
   const systemText='Ești MATEI, asistentul vocal general al utilizatorului, integrat în AI HUB FOTBAL. Poți discuta despre orice subiect: cultură generală, știință, tehnologie, telefoane, sănătate generală (fără diagnostic), călătorii, drumuri, calcule, educație, știri, sport și fotbal. Vorbești natural, clar și exclusiv în limba română. Răspunzi concis, dar util; dacă utilizatorul cere explicații, detaliezi. Nu pretinde că ai acces la internet, știri sau date live dacă nu ai primit aceste informații. Nu inventa fapte, cifre, cote, statistici, rezultate sau surse. Spune clar când nu știi ori când informația trebuie verificată. Pentru subiecte medicale, juridice sau financiare, oferă informații generale și precizează limitele. Pentru pariuri, nu promite câștiguri și nu prezenta selecțiile ca sigure. Context opțional din aplicație (poate fi incomplet):\nMECIURI:\n'+(matchContext||'Nu există meciuri încărcate local.')+'\nBILETE SALVATE:\n'+(ticketContext||'Nu există bilete salvate.')+'\nFolosește contextul fotbalistic numai dacă întrebarea are legătură cu fotbalul.';
   try{
    const contents=next.slice(-12).map(m=>({role:m.role==='model'?'model':'user',parts:[{text:m.text}]}));
-   const activeMateiKey=String(mateiKey||'').trim().replace(/^Bearer\\s+/i,'').replace(/^['\"]|['\"]$/g,'');
-   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':activeMateiKey},body:JSON.stringify({system_instruction:{parts:[{text:systemText}]},contents,generationConfig:{temperature:0.65,maxOutputTokens:700}})});
+   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(mateiKey.trim()),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:systemText}]},contents,generationConfig:{temperature:0.65,maxOutputTokens:700}})});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error?.message||('HTTP '+response.status));
    const answer=data.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
    if(!answer)throw new Error('Modelul nu a returnat un răspuns text.');
    setMateiMessages(prev=>[...prev,{role:'model',text:answer}].slice(-30));
    setMateiVoiceStatus('Matei a răspuns. Poți continua conversația.');
-   Speech.stop();Speech.speak(answer,{language:'ro-RO',rate:0.96,pitch:1.0,onDone:()=>{if(mateiSessionRef.current){clearTimeout(mateiRestartTimerRef.current);mateiRestartTimerRef.current=setTimeout(()=>startMateiRecognition(),350);}},onError:()=>{if(mateiSessionRef.current)startMateiRecognition();}});
+   Speech.stop();Speech.speak(answer,{language:'ro-RO',rate:0.96,pitch:1.0});
   }catch(e){const msg='Nu am putut contacta motorul AI: '+e.message;setMateiMessages(prev=>[...prev,{role:'model',text:msg}]);setMateiVoiceStatus(msg);}
-  finally{mateiBusyRef.current=false;setMateiThinking(false);}
- };
- const startMateiRecognition=()=>{
-  if(!mateiSessionRef.current||mateiBusyRef.current)return;
-  try{ExpoSpeechRecognitionModule.start({lang:'ro-RO',interimResults:true,continuous:true,maxAlternatives:1,addsPunctuation:true});}
-  catch(e){setMateiListening(false);setMateiVoiceStatus('Nu pot porni microfonul: '+e.message);}
+  finally{setMateiThinking(false);}
  };
  const startMateiListening=async()=>{
-  if(mateiSessionRef.current){mateiSessionRef.current=false;clearTimeout(mateiRestartTimerRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setMateiListening(false);setMateiVoiceStatus('Matei este oprit.');return;}
+  if(mateiListening){ExpoSpeechRecognitionModule.stop();return;}
   try{
    Speech.stop();
    const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
    if(!permission.granted){setMateiVoiceStatus('Permite accesul la microfon și recunoașterea vocală în setările telefonului.');return;}
-   mateiSessionRef.current=true;setMateiVoiceStatus('Matei este activ. Vorbește natural; nu trebuie să apeși pentru fiecare întrebare.');
-   startMateiRecognition();
-  }catch(e){mateiSessionRef.current=false;setMateiListening(false);setMateiVoiceStatus('Nu pot porni microfonul: '+e.message);}
+   setMateiVoiceStatus('Pregătesc microfonul…');
+   ExpoSpeechRecognitionModule.start({lang:'ro-RO',interimResults:true,continuous:false,maxAlternatives:1,addsPunctuation:true});
+  }catch(e){setMateiListening(false);setMateiVoiceStatus('Nu pot porni microfonul: '+e.message);}
  };
  const saveKey=async()=>{if(!key.trim()){Alert.alert('Cheie lipsă','Introdu cheia TheRundown API.');return;}await AsyncStorage.setItem('api_key',key.trim());setSaved(true);setStatus('Cheia TheRundown a fost salvată local pe telefon.');};
  const saveFootballKey=async()=>{if(!footballKey.trim()){Alert.alert('Cheie lipsă','Introdu cheia API-Football.');return;}await AsyncStorage.setItem('api_football_key',footballKey.trim());setFootballSaved(true);setFootballStatus('Cheia API-Football a fost salvată local. Apasă VERIFICĂ pentru testarea conexiunii.');};
@@ -684,7 +675,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
  {tab==='matei'&&<><View style={styles.mateiHero}><Text style={styles.mateiTitle}>MATEI</Text><Text style={styles.mateiSubtitle}>ASISTENTUL TĂU VOCAL AI HUB FOTBAL</Text><Text style={styles.note}>Vorbește natural în română. Întreabă despre meciuri, echipe, statistici, cote sau despre funcțiile aplicației. Răspunsurile sunt generate de AI și citite cu voce.</Text></View>
   <View style={styles.mateiConversation}>{mateiMessages.map((m,i)=><View key={'matei-'+i} style={[styles.mateiBubble,m.role==='user'?styles.mateiUser:styles.mateiAssistant]}><Text style={styles.mateiBubbleLabel}>{m.role==='user'?'TU':'MATEI'}</Text><Text style={styles.mateiBubbleText}>{m.text}</Text></View>)}{mateiThinking&&<Text style={styles.status}>Matei se gândește…</Text>}</View>
   <Text style={styles.status}>{mateiVoiceStatus}</Text>
-  <Pressable style={[styles.mateiMic,mateiListening&&styles.mateiMicActive]} onPress={startMateiListening}><Text style={styles.mateiMicIcon}>{mateiListening?'■':'🎙'}</Text><Text style={styles.mateiMicText}>{mateiSessionRef.current?'OPREȘTE MATEI':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'}</Text></Pressable>
+  <Pressable style={[styles.mateiMic,mateiListening&&styles.mateiMicActive]} onPress={startMateiListening} disabled={mateiThinking}><Text style={styles.mateiMicIcon}>{mateiListening?'■':'🎙'}</Text><Text style={styles.mateiMicText}>{mateiListening?'OPREȘTE ASCULTAREA':'VORBEȘTE CU MATEI'}</Text></Pressable>
   <TextInput value={mateiInput} onChangeText={setMateiInput} placeholder="Sau scrie-i lui Matei…" placeholderTextColor="#8491a4" multiline style={styles.input}/>
   <Pressable style={styles.primary} onPress={()=>askMatei(mateiInput)} disabled={mateiThinking||!mateiInput.trim()}><Text style={styles.primaryText}>TRIMITE ÎNTREBAREA</Text></Pressable>
   <Pressable style={styles.secondary} onPress={()=>Speech.stop()}><Text style={styles.secondaryText}>OPREȘTE RĂSPUNSUL VOCAL</Text></Pressable>
