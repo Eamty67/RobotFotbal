@@ -319,13 +319,13 @@ export default function App() {
         <View style={s.stats}>
           <Panel style={s.stat}><Text style={s.statValue}>{todays.length}</Text><Text style={s.muted}>Meciuri azi</Text></Panel>
           <Panel style={s.stat}><Text style={s.statValue}>{nextDays.length}</Text><Text style={s.muted}>În următoarele 7 zile</Text></Panel>
-          <Panel style={s.stat}><Text style={s.statValue}>{odds.length}</Text><Text style={s.muted}>Cote preluate</Text></Panel>
+          <Panel style={s.stat}><Text style={s.statValue}>{feed?.odds?.length ?? odds.length}</Text><Text style={s.muted}>Cote preluate</Text></Panel>
         </View>
         <Heading right={<Button title="Vezi toate ›" kind="ghost" small onPress={()=>setTab('matches')}/>}>Meciuri de astăzi</Heading>
         {todays.slice(0,6).map((m,i)=><MatchCard key={m.fixtureId||i} match={m} onPress={()=>loadOdds(m)}/>)}
         {!todays.length&&<Panel><Text style={s.muted}>Nu există meciuri pentru astăzi în feed-ul disponibil.</Text></Panel>}
         <Heading>Surse și transparență</Heading>
-        <Panel><Text style={s.body}>Feed public: {feed?.sources?.['Open Matchday']?.fixtures ?? 0} meciuri. API-Football: {feed?.sources?.['API-Football']?.enabled?'activat în colector':'neconfigurat în colector'}. Datele locale nu sunt prezentate ca informații live.</Text><Text style={s.muted}>Actualizat: {feed?.generatedAt ? new Date(feed.generatedAt).toLocaleString('ro-RO') : '—'}</Text></Panel>
+        <Panel><Text style={s.body}>Feed public: {feed?.sources?.['Open Matchday']?.fixtures ?? 0} meciuri. TheRundown: {feed?.sources?.TheRundown?.enabled?'activat în colector':'neconfigurat în colector'} · {feed?.sources?.TheRundown?.odds ?? 0} cote. API-Football: {feed?.sources?.['API-Football']?.enabled?'activat în colector':'neconfigurat în colector'}.</Text><Text style={s.muted}>Actualizat: {feed?.generatedAt ? new Date(feed.generatedAt).toLocaleString('ro-RO') : '—'}</Text></Panel>
       </>}
       {tab==='matches'&&<>
         <Heading>Meciuri · astăzi + 7 zile</Heading>
@@ -367,14 +367,25 @@ export default function App() {
         <Button title="Oprește vocea Prințesei" kind="secondary" onPress={()=>Speech.stop()}/>
       </>}
       {tab==='tickets'&&<>
+        <Heading>Bilet automat · TheRundown</Heading>
+        {feed?.ticket?.selections?.length ? <Panel>
+          <Tag color={C.green}>BILET GENERAT DIN COTE REALE</Tag>
+          <Text style={s.body}>Selecții: {feed.ticket.selections.length} · cotă totală estimată: {feed.ticket.selections.reduce((v,x)=>v*Number(x.odds||1),1).toFixed(2)}</Text>
+          <Text style={s.muted}>Probabilitate comună estimată: {feed.ticket.estimatedJointProbability ? (feed.ticket.estimatedJointProbability*100).toFixed(1)+'%' : '—'} · nu reprezintă garanție.</Text>
+          {feed.ticket.selections.map((x,i)=><View key={'auto-'+i} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:C.line}}>
+            <Text style={s.body}>{x.home} – {x.away}</Text>
+            <Text style={s.muted}>{x.competition||'Fotbal'} · {x.market} · {x.selection} · cotă {Number(x.odds).toFixed(2)}</Text>
+            <Text style={s.muted}>{x.bookmaker ? 'Sursă TheRundown · afiliat '+x.bookmaker : 'Sursă verificată'} · probabilitate estimată {((x.estimatedProbability||0)*100).toFixed(1)}%</Text>
+          </View>)}
+        </Panel> : <Panel><Text style={s.muted}>Robotul nu a găsit încă suficiente selecții verificate în intervalul 1,10–1,50. Nu afișăm cote inventate. {feed?.ticket?.status==='insufficient_verified_selections'?'Mai sunt necesare selecții eligibile.':''}</Text></Panel>}
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
-        <Panel><Text style={s.body}>Selecțiile adăugate din cotele reale apar aici. Nu generăm bilete AI fără cote și probabilități verificate.</Text><Text style={s.muted}>Selecții salvate: {tickets.length}</Text></Panel>
+        <Panel><Text style={s.body}>Selecțiile adăugate manual din cotele reale rămân separate de biletul automat.</Text><Text style={s.muted}>Selecții manuale salvate: {tickets.length}</Text></Panel>
         {tickets.map((x)=><Panel key={x.id}>
           <Text style={s.body}>{x.match}</Text><Text style={s.muted}>{x.market} · {x.selection} · cotă {x.odd??'—'}</Text>
           <View style={s.row}><Tag color={x.status==='won'?C.green:x.status==='lost'?C.red:x.status==='void'?C.muted:C.yellow}>{x.status==='won'?'CÂȘTIGAT':x.status==='lost'?'PIERDUT':x.status==='void'?'ANULAT':'ÎN AȘTEPTARE'}</Tag>
             <Button title="Câștigat" small kind="secondary" onPress={()=>setResult(x.id,'won')}/><Button title="Pierdut" small kind="secondary" onPress={()=>setResult(x.id,'lost')}/><Button title="Void" small kind="ghost" onPress={()=>setResult(x.id,'void')}/></View>
         </Panel>)}
-        {!tickets.length&&<Panel><Text style={s.muted}>Nu ai adăugat încă selecții. Deschide un meci și alege o cotă disponibilă.</Text></Panel>}
+        {!tickets.length&&<Panel><Text style={s.muted}>Nu ai adăugat încă selecții manuale. Deschide un meci și alege o cotă disponibilă.</Text></Panel>}
       </>}
       {tab==='history'&&<>
         <Heading>Istoric și performanță</Heading>
