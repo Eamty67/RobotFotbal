@@ -23,10 +23,9 @@ def safe_float(x):
     try: return float(str(x).replace(",", "."))
     except Exception: return None
 def decimal_odds(price):
-    """TheRundown American odds to decimal; decimal prices pass through."""
+    """Convert TheRundown American prices to decimal odds."""
     p=safe_float(price)
     if p is None or p == 0: return None
-    if p >= 1.01 and p < 100: return p
     return 1 + (p/100 if p > 0 else 100/abs(p))
 def american_to_prob(price):
     p=safe_float(price)
@@ -107,38 +106,62 @@ def fetch_api_football():
     return fixtures,odds,predictions
 
 def fetch_therundown():
+    """Fetch TheRundown V2 soccer main-line moneyline and totals."""
     key=os.getenv("THERUNDOWN_API_KEY")
     if not key: return [],[]
-    sports=[(10,"MLS"),(11,"Premier League"),(12,"Ligue 1"),(13,"Bundesliga"),
-            (14,"La Liga"),(15,"Serie A"),(16,"Champions League"),(33,"Europa League")]
+    # Current TheRundown soccer sport IDs. Europa League is 33 (not 17).
+    sports=[(11,"Premier League"),(12,"Ligue 1"),(13,"Bundesliga"),
+            (14,"La Liga"),(15,"Serie A"),(16,"Champions League"),
+            (33,"Europa League")]
     events=[]; odds=[]
     for sport_id,league in sports:
       for offset in range(8):
         d=(TODAY+timedelta(days=offset)).isoformat()
-        url=f"https://therundown.io/api/v2/sports/{sport_id}/events/{d}"
+        params=urllib.parse.urlencode({
+          "market_ids":"1,3", "affiliate_ids":"19,22,23",
+          "main_line":"true", "hide_closed":"true"
+        })
+        url=f"https://therundown.io/api/v2/sports/{sport_id}/events/{d}?{params}"
         try:
           payload=get_json(url,{"X-TheRundown-Key":key})
           for ev in payload.get("events",[]):
-            teams=ev.get("teams",[])
-            home=next((x.get("name") for x in teams if not x.get("is_away")),None)
-            away=next((x.get("name") for x in teams if x.get("is_away")),None)
+            teams=ev.get("teams") or []
+            home_obj=next((x for x in teams if x.get("is_away") is False),None)
+            away_obj=next((x for x in teams if x.get("is_away") is True),None)
+            if not home_obj or not away_obj:
+              if len(teams)<2: continue
+              # V2 soccer examples return away first and home second.
+              away_obj,home_obj=teams[0],teams[1]
+            home=home_obj.get("name"); away=away_obj.get("name")
             if not home or not away: continue
-            events.append({"date":d,"home":home,"away":away,"competition":league,
-                           "eventId":ev.get("event_id"),"source":"TheRundown"})
+            event_date=(ev.get("event_date") or d)[:10]
+            events.append({"date":event_date,"home":home,"away":away,
+              "competition":league,"eventId":ev.get("event_id"),"source":"TheRundown"})
             for market in ev.get("markets",[]):
-              for part in market.get("participants",[]):
-                price=part.get("price")
-                dec=decimal_odds(price)
-                prob=american_to_prob(price) if dec and dec>10 else (1/dec if dec else None)
-                if dec and dec>1 and dec<100 and prob:
-                  odds.append({"date":d,"home":home,"away":away,
-                    "market":market.get("name") or str(market.get("market_id")),
-                    "selection":part.get("name") or part.get("participant_name") or "",
-                    "odds":round(dec,4),"impliedProbability":prob,
-                    "bookmaker":part.get("affiliate_name") or part.get("affiliate_id"),
-                    "source":"TheRundown"})
-        except Exception as e: print("TheRundown skip",sport_id,d,str(e))
-        time.sleep(1.05) # Free tier is limited to 1 request/second.
+              market_id=int(market.get("market_id") or 0)
+              if market_id not in (1,3): continue
+              market_name=market.get("name") or ("moneyline" if market_id==1 else "total")
+              for participant in market.get("participants",[]):
+                participant_name=(participant.get("name") or participant.get("participant_name") or "").strip()
+                for line in participant.get("lines",[]) or [{}]:
+                  line_value=line.get("value")
+                  for affiliate_id,price_obj in (line.get("prices") or {}).items():
+                    if not isinstance(price_obj,dict) or price_obj.get("price") is None: continue
+                    american=safe_float(price_obj.get("price"))
+                    dec=decimal_odds(american)
+                    if not dec or dec<1.01 or dec>100: continue
+                    prob=american_to_prob(american)
+                    if not prob: continue
+                    selection=participant_name
+                    if line_value not in (None,""): selection=f"{selection} {line_value}".strip()
+                    odds.append({"date":event_date,"home":home,"away":away,
+                      "market":market_name,"marketId":market_id,"selection":selection,
+                      "odds":round(dec,4),"americanOdds":american,
+                      "impliedProbability":prob,"bookmaker":str(affiliate_id),
+                      "source":"TheRundown","eventId":ev.get("event_id")})
+        except Exception as e:
+          print("TheRundown skip",sport_id,d,str(e))
+        time.sleep(1.05) # Free tier: keep requests at or below one per second.
     return events,odds
 
 def build_ticket(fixtures, odds):
@@ -147,8 +170,14 @@ def build_ticket(fixtures, odds):
     for o in odds:
       if not o.get("home") or not o.get("away") or not o.get("odds"): continue
       key=(o["date"],o["home"].casefold(),o["away"].casefold())
+      price=safe_float(o.get("odds"))
+      # Only verified decimal prices in the requested 1.10-1.50 range.
+      if price is None or price < 1.10 or price > 1.50: continue
+      market_id=o.get("marketId")
+      market_name=(o.get("market") or "").lower()
+      if market_id == 2 or "spread" in market_name or "handicap" in market_name: continue
       p=o.get("impliedProbability")
-      if not p: p=1/float(o["odds"])
+      if not p: p=1/price
       # Bookmaker margin is not removed without the complete market; conservative haircut.
       p=max(0.01,min(0.99,p*0.97))
       row={**o,"estimatedProbability":round(p,5)}
