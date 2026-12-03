@@ -21,7 +21,7 @@ jobs:
       - name: Checkout AI HUB source
         uses: actions/checkout@v4
         with:
-          ref: AI-Hub
+          ref: ${{ github.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@v4
