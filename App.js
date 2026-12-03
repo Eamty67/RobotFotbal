@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Speech from 'expo-speech';
+import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import {
   ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet,
   Text, TextInput, TouchableOpacity, View, RefreshControl
@@ -13,7 +15,7 @@ const C = {
   green:'#45D6A0', yellow:'#FFD078', red:'#FF7888', purple:'#B7A0FF'
 };
 const TABS = [
-  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
+  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['matei','Matei'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
 ];
 const todayISO = () => {
   const d = new Date();
@@ -66,6 +68,38 @@ export default function App() {
   const [tickets,setTickets] = useState([]);
   const [history,setHistory] = useState([]);
   const requestId = useRef(0);
+  const [geminiKey,setGeminiKey] = useState('');
+  const [geminiDraft,setGeminiDraft] = useState('');
+  const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Matei. Activează conversația vocală și vorbește cu mine în română.'}]);
+  const [mateiListening,setMateiListening] = useState(false);
+  const [mateiBusy,setMateiBusy] = useState(false);
+  const [mateiActive,setMateiActive] = useState(false);
+  const [mateiStatus,setMateiStatus] = useState('Introdu cheia Gemini în Setări, apoi activează conversația vocală.');
+  const mateiActiveRef = useRef(false);
+  const mateiBusyRef = useRef(false);
+  const mateiRestartRef = useRef(null);
+  const mateiHistoryRef = useRef([]);
+
+  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
+  useSpeechRecognitionEvent('end',()=>{
+    setMateiListening(false);
+    if(mateiActiveRef.current && !mateiBusyRef.current){
+      clearTimeout(mateiRestartRef.current);
+      mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),650);
+    }
+  });
+  useSpeechRecognitionEvent('result',event=>{
+    const result=event.results?.[0]?.transcript?.trim();
+    if(result && event.isFinal && !mateiBusyRef.current) askMatei(result);
+  });
+  useSpeechRecognitionEvent('error',event=>{
+    setMateiListening(false);
+    if(event.error==='no-speech' || event.error==='speech-timeout'){
+      if(mateiActiveRef.current && !mateiBusyRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),700);}
+    } else {
+      setMateiStatus('Microfon: '+(event.message||event.error||'eroare necunoscută'));
+    }
+  });
 
   const loadFeed = useCallback(async () => {
     setBusy(true);
@@ -85,13 +119,14 @@ export default function App() {
     let alive = true;
     (async () => {
       try {
-        const [key,savedTickets,savedHistory] = await Promise.all([
-          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1')
+        const [key,savedTickets,savedHistory,savedGeminiKey] = await Promise.all([
+          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1')
         ]);
         if (!alive) return;
         if (key) { setApiKey(key); setKeyDraft(key); setApiStatus('Cheie salvată pe acest telefon'); }
         if (savedTickets) setTickets(JSON.parse(savedTickets));
         if (savedHistory) setHistory(JSON.parse(savedHistory));
+        if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);setMateiStatus('Cheia Gemini este salvată. Activează conversația vocală.');}
       } catch (_) {}
       if (alive) loadFeed();
     })();
@@ -117,6 +152,57 @@ export default function App() {
     setApiKey(value); setApiStatus('Cheie salvată local. Apasă „Testează API”.');
     Alert.alert('Salvat','Cheia este stocată local pe acest telefon și va fi folosită de aplicație.');
   };
+
+  const saveGeminiKey = async () => {
+    const value=geminiDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['\"]|['\"]$/g,'');
+    if(!value){await AsyncStorage.removeItem('aihub.gemini.key.v1');setGeminiKey('');setMateiStatus('Cheia Gemini a fost ștearsă.');return;}
+    await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setMateiStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
+    Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
+  };
+  const askMatei = async raw => {
+    const question=clean(raw);
+    if(!question || mateiBusyRef.current)return;
+    if(!geminiKey){setMateiStatus('Lipsește cheia Gemini. Adaug-o în Setări.');return;}
+    mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Matei se gândește…');
+    const next=[...mateiHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-16);
+    setMateiMessages(old=>[...old,{role:'user',text:question}]);
+    try{
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
+        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},
+        body:JSON.stringify({system_instruction:{parts:[{text:'Ești Matei, asistent vocal personal în limba română. Răspunde natural, clar și concis la orice întrebare, nu doar despre fotbal. Dacă nu știi sau nu ai acces la informații live, spune sincer. Nu inventa vremea, scoruri sau informații actuale.'}]},contents:next,generationConfig:{temperature:0.65,maxOutputTokens:700}})
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
+      const answer=data.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
+      if(!answer)throw new Error('Gemini nu a returnat un răspuns.');
+      mateiHistoryRef.current=[...next,{role:'model',parts:[{text:answer}]}].slice(-16);
+      setMateiMessages(old=>[...old,{role:'model',text:answer}]);
+      setMateiStatus('Matei răspunde vocal…');
+      Speech.stop();
+      Speech.speak(answer,{language:'ro-RO',rate:0.96,pitch:1,onDone:()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');},onError:()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();}});
+    }catch(e){
+      const message=String(e.message||e);
+      setMateiMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Gemini: '+message}]);
+      setMateiStatus('Eroare Gemini: '+message);
+      mateiBusyRef.current=false;setMateiBusy(false);
+      if(mateiActiveRef.current)startMateiRecognition();
+    }
+  };
+  const startMateiRecognition = () => {
+    if(!mateiActiveRef.current||mateiBusyRef.current)return;
+    try{ExpoSpeechRecognitionModule.start({lang:'ro-RO',interimResults:true,continuous:true,maxAlternatives:1,addsPunctuation:true});}
+    catch(e){setMateiStatus('Nu pot porni microfonul: '+e.message);}
+  };
+  const toggleMatei = async () => {
+    if(mateiActiveRef.current){mateiActiveRef.current=false;setMateiActive(false);clearTimeout(mateiRestartRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setMateiListening(false);setMateiStatus('Conversația vocală a fost oprită.');return;}
+    if(!geminiKey){setMateiStatus('Adaugă mai întâi cheia Gemini în Setări.');setTab('settings');return;}
+    try{
+      const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if(!permission.granted){setMateiStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
+      mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Matei este activ. Vorbește natural.');startMateiRecognition();
+    }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
+  };
+  const testGemini = async () => {await askMatei('Spune doar: Conexiunea Gemini funcționează.');};
 
   const testApi = async () => {
     if (!apiKey) { Alert.alert('Lipsește cheia','Introdu cheia API-Football și apasă Salvează.'); return; }
@@ -219,6 +305,21 @@ export default function App() {
           <Text style={s.muted}>Număr piețe/variante returnate: {odds.length}. Ținta de analiză este minimum 40 de piețe, dar aplicația nu inventează piețe când furnizorul nu le oferă.</Text>
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
+      {tab==='matei'&&<>
+        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Matei</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+        <Panel>
+          <View style={{alignItems:'center',paddingVertical:8}}>
+            <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
+            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'MATEI ESTE ACTIV'):'MATEI ESTE OPRIT'}</Text>
+            <Button title={mateiActive?'OPREȘTE MATEI':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
+            <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{mateiStatus}</Text>
+          </View>
+        </Panel>
+        <Heading>Conversație</Heading>
+        {mateiMessages.slice(-20).map((m,i)=><Panel key={'matei-'+i} style={{borderColor:m.role==='user'?C.blue:C.line,backgroundColor:m.role==='user'?'#10263D':C.panel}}><Text style={{fontSize:10,fontWeight:'900',color:m.role==='user'?C.blue:C.cyan}}>{m.role==='user'?'TU':'MATEI'}</Text><Text style={s.body}>{m.text}</Text></Panel>)}
+        {mateiBusy&&<Text style={s.muted}>Matei pregătește răspunsul…</Text>}
+        <Button title="Oprește vocea lui Matei" kind="secondary" onPress={()=>Speech.stop()}/>
+      </>}
       {tab==='tickets'&&<>
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
         <Panel><Text style={s.body}>Selecțiile adăugate din cotele reale apar aici. Nu generăm bilete AI fără cote și probabilități verificate.</Text><Text style={s.muted}>Selecții salvate: {tickets.length}</Text></Panel>
@@ -243,6 +344,13 @@ export default function App() {
           <View style={s.row}><Button title="Salvează cheia" onPress={saveKey}/><Button title="Testează API" kind="secondary" onPress={testApi} disabled={busy}/></View>
           <Text style={s.body}>{apiStatus}</Text>
           <Button title="Șterge cheia de pe telefon" kind="ghost" onPress={()=>{setKeyDraft('');saveKey();}}/>
+        </Panel>
+        <Panel>
+          <Tag color={C.cyan}>MATEI · GOOGLE GEMINI</Tag>
+          <Text style={s.body}>Cheia Gemini este separată de API-Football și se păstrează local pe telefon. Nu o publica în GitHub.</Text>
+          <TextInput value={geminiDraft} onChangeText={setGeminiDraft} placeholder="Cheie Google Gemini API" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
+          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title="Testează Gemini" kind="secondary" onPress={testGemini} disabled={mateiBusy}/></View>
+          <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
         </Panel>
         <Panel><Tag color={C.purple}>THE RUNDOWN</Tag><Text style={s.body}>Conectorul TheRundown nu este activat în această versiune. Nu afișăm date ca și cum ar fi conectate.</Text></Panel>
         <Panel><Tag color={C.blue}>DATE PUBLICE</Tag><Text style={s.body}>Meciurile din feed-ul public sunt orientative și pot avea întârzieri. Pentru cote live este necesar un furnizor API cu plan și endpoint-uri care permit accesul.</Text><Text style={s.muted}>Stocarea cheii pe dispozitiv este locală; nu este un seif hardware și nu trebuie partajată.</Text></Panel>
@@ -271,6 +379,7 @@ const s=StyleSheet.create({
   matchMeta:{flexDirection:'row',justifyContent:'space-between',marginBottom:9},comp:{fontSize:10,color:C.cyan,fontWeight:'800',maxWidth:'55%'},
   team:{fontSize:17,fontWeight:'900',color:C.text},vs:{fontSize:9,color:C.muted,marginVertical:3,fontWeight:'800'},
   matchBottom:{flexDirection:'row',justifyContent:'space-between',marginTop:10,paddingTop:9,borderTopWidth:1,borderColor:C.line},
+  mateiOrb:{width:94,height:94,borderRadius:47,borderWidth:2,alignItems:'center',justifyContent:'center'},
   input:{backgroundColor:C.panel2,borderWidth:1,borderColor:C.line,borderRadius:11,padding:12,color:C.text,marginVertical:10,fontSize:14},
   separator:{height:1,backgroundColor:C.line,marginVertical:13},sectionLabel:{color:C.cyan,fontSize:10,fontWeight:'900',letterSpacing:1},
   oddRow:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:10,borderBottomWidth:1,borderColor:C.line},odd:{color:C.green,fontWeight:'900',fontSize:16,minWidth:42,textAlign:'right'},
