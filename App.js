@@ -201,27 +201,49 @@ export default function App() {
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
-      const history=[...mateiHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-20);
-      const result=await requestMateiGemini({
-        apiKey:geminiKey,
-        contents:history,
-        systemText:'Ești Matei, asistent vocal personal cu voce masculină, vorbești fluent și natural în limba română. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis. Ai acces la internet prin Google Search: pentru întrebări despre informații actuale, vreme, știri, evenimente, prețuri și date care se schimbă, folosește căutarea web înainte de răspuns. Dacă nu poți verifica live, spune clar acest lucru și nu inventa informații.',
-        googleSearch:true,
-        maxOutputTokens:700
+      const requestBody={
+        model:'gemini-3.5-flash-lite',
+        input:question,
+        system_instruction:'Ești Matei, asistent vocal personal cu voce masculină, vorbești fluent și natural în limba română. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
+        tools:[{type:'google_search'}],
+        generation_config:{max_output_tokens:700}
+      };
+      if(mateiInteractionIdRef.current) requestBody.previous_interaction_id=mateiInteractionIdRef.current;
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+        method:'POST',
+        headers:{
+          'Content-Type':'application/json',
+          'x-goog-api-key':geminiKey.trim(),
+          'Api-Revision':'2026-05-20'
+        },
+        body:JSON.stringify(requestBody)
       });
-      const answer=result.answer;
-      mateiHistoryRef.current=[...history,{role:'model',parts:[{text:answer}]}].slice(-20);
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
+      const stepTexts=(data.steps||[])
+        .filter(step=>step.type==='model_output')
+        .flatMap(step=>Array.isArray(step.content)?step.content:[])
+        .filter(part=>part.type==='text'&&part.text)
+        .map(part=>part.text);
+      const outputTexts=(data.outputs||[])
+        .filter(part=>part.type==='text'&&part.text)
+        .map(part=>part.text);
+      const answer=String(data.output_text||[...stepTexts,...outputTexts].join('')||'').trim();
+      if(!answer)throw new Error('Gemini a răspuns fără text. Verifică accesul modelului în Google AI Studio.');
+      if(data.id)mateiInteractionIdRef.current=data.id;
       setMateiMessages(old=>[...old,{role:'model',text:answer}]);
       setMateiStatus('Matei răspunde vocal…');
-      const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
       Speech.stop();
+      const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
         const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male')
-          ||romanianVoices.find(v=>/male|masculin|barbat/i.test(String(v.name||'')+' '+String(v.identifier||'')));
+          ||romanianVoices.find(v=>/male|masculin|barbat|barbat/i.test(String(v.name||'')+' '+String(v.identifier||'')));
         Speech.speak(answer,{language:'ro-RO',...(maleVoice?.identifier?{voice:maleVoice.identifier}:{}),rate:0.93,pitch:maleVoice?0.92:0.82,onDone:finishMateiSpeech,onError:finishMateiSpeech});
-      }catch(_){Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:0.82,onDone:finishMateiSpeech,onError:finishMateiSpeech});}
+      }catch(_){
+        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:0.82,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+      }
     }catch(e){
       const message=String(e.message||e);
       setMateiMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Gemini: '+message}]);
