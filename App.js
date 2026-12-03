@@ -203,7 +203,16 @@ export default function App() {
       setMateiMessages(old=>[...old,{role:'model',text:answer}]);
       setMateiStatus('Matei răspunde vocal…');
       Speech.stop();
-      Speech.speak(answer,{language:'ro-RO',rate:0.96,pitch:1,onDone:()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');},onError:()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();}});
+      const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
+      try{
+        const voices=await Speech.getAvailableVoicesAsync();
+        const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
+        const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male')
+          ||romanianVoices.find(v=>/male|masculin|barbat|barbat/i.test(String(v.name||'')+' '+String(v.identifier||'')));
+        Speech.speak(answer,{language:'ro-RO',...(maleVoice?.identifier?{voice:maleVoice.identifier}:{}),rate:0.93,pitch:maleVoice?0.92:0.82,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+      }catch(_){
+        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:0.82,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+      }
     }catch(e){
       const message=String(e.message||e);
       setMateiMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Gemini: '+message}]);
