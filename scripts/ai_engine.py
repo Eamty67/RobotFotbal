@@ -106,31 +106,45 @@ def fetch_api_football():
     return fixtures,odds,predictions
 
 def fetch_therundown():
-    """Fetch TheRundown V2 soccer main-line moneyline and totals."""
+    """Fetch TheRundown V2 soccer odds only for dates that actually have fixtures."""
     key=os.getenv("THERUNDOWN_API_KEY")
     if not key: return [],[]
-    # Current TheRundown soccer sport IDs. Europa League is 33 (not 17).
     sports=[(11,"Premier League"),(12,"Ligue 1"),(13,"Bundesliga"),
             (14,"La Liga"),(15,"Serie A"),(16,"Champions League"),
             (33,"Europa League")]
+    headers={"X-TheRundown-Key":key}
+    ids=",".join(str(x[0]) for x in sports)
+    try:
+      date_payload=get_json("https://therundown.io/api/v2/sports/dates?"+
+        urllib.parse.urlencode({"sport_ids":ids,"format":"epoch","exclude_canceled":"true"}),
+        headers,timeout=12)
+    except Exception as e:
+      print("TheRundown dates error",str(e))
+      return [],[]
     events=[]; odds=[]
     for sport_id,league in sports:
-      for offset in range(8):
-        d=(TODAY+timedelta(days=offset)).isoformat()
+      body=date_payload.get(str(sport_id),{}) if isinstance(date_payload,dict) else {}
+      stamps=body.get("dates",[]) if isinstance(body,dict) else []
+      active_dates=[]
+      for stamp in stamps or []:
+        try:
+          d=datetime.fromtimestamp(float(stamp),timezone.utc).date()
+          if TODAY <= d <= END: active_dates.append(d.isoformat())
+        except Exception: continue
+      for d in sorted(set(active_dates)):
         params=urllib.parse.urlencode({
           "market_ids":"1,3", "affiliate_ids":"19,22,23",
           "main_line":"true", "hide_closed":"true"
         })
         url=f"https://therundown.io/api/v2/sports/{sport_id}/events/{d}?{params}"
         try:
-          payload=get_json(url,{"X-TheRundown-Key":key})
+          payload=get_json(url,headers,timeout=12)
           for ev in payload.get("events",[]):
             teams=ev.get("teams") or []
             home_obj=next((x for x in teams if x.get("is_away") is False),None)
             away_obj=next((x for x in teams if x.get("is_away") is True),None)
             if not home_obj or not away_obj:
               if len(teams)<2: continue
-              # V2 soccer examples return away first and home second.
               away_obj,home_obj=teams[0],teams[1]
             home=home_obj.get("name"); away=away_obj.get("name")
             if not home or not away: continue
@@ -161,7 +175,7 @@ def fetch_therundown():
                       "source":"TheRundown","eventId":ev.get("event_id")})
         except Exception as e:
           print("TheRundown skip",sport_id,d,str(e))
-        time.sleep(1.05) # Free tier: keep requests at or below one per second.
+        time.sleep(1.05)
     return events,odds
 
 def build_ticket(fixtures, odds):
@@ -186,7 +200,7 @@ def build_ticket(fixtures, odds):
     for f in fixtures:
       key=(f["date"],f["home"].casefold(),f["away"].casefold())
       for o in bymatch.get(key,[]):
-        if o["estimatedProbability"]>=0.72:
+        if o["estimatedProbability"]>=0.64:
           candidates.append({**o,"competition":f.get("competition") or o.get("competition"),
             "home":f["home"],"away":f["away"]})
     # One selection per match; choose highest estimated probability. Then choose 12-15.
