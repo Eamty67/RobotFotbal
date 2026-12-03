@@ -15,7 +15,7 @@ const C = {
   green:'#45D6A0', yellow:'#FFD078', red:'#FF7888', purple:'#B7A0FF'
 };
 const TABS = [
-  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['matei','Prințesa'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
+  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['princess','Prințesa'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
 ];
 const todayISO = () => {
   const d = new Date();
@@ -72,35 +72,35 @@ export default function App() {
   const [geminiDraft,setGeminiDraft] = useState('');
   const [geminiTestBusy,setGeminiTestBusy] = useState(false);
   const [geminiTestStatus,setGeminiTestStatus] = useState('Introdu cheia și apasă Testează Gemini.');
-  const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Prințesa. Activează conversația vocală și vorbește cu mine în română.'}]);
-  const [mateiListening,setMateiListening] = useState(false);
-  const [mateiBusy,setMateiBusy] = useState(false);
-  const [mateiActive,setMateiActive] = useState(false);
-  const [mateiStatus,setMateiStatus] = useState('Introdu cheia Gemini în Setări, apoi activează conversația vocală.');
-  const mateiActiveRef = useRef(false);
-  const mateiBusyRef = useRef(false);
-  const mateiRestartRef = useRef(null);
-  const mateiHistoryRef = useRef([]);
-  const mateiInteractionIdRef = useRef(null);
+  const [princessMessages,setPrințesaMessages] = useState([{role:'model',text:'Salut! Sunt Prințesa. Activează conversația vocală și vorbește cu mine în română.'}]);
+  const [princessListening,setPrințesaListening] = useState(false);
+  const [princessBusy,setPrințesaBusy] = useState(false);
+  const [princessActive,setPrințesaActive] = useState(false);
+  const [princessStatus,setPrințesaStatus] = useState('Introdu cheia Gemini în Setări, apoi activează conversația vocală.');
+  const princessActiveRef = useRef(false);
+  const princessBusyRef = useRef(false);
+  const princessRestartRef = useRef(null);
+  const princessHistoryRef = useRef([]);
+  const princessInteractionIdRef = useRef(null);
 
-  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
+  useSpeechRecognitionEvent('start',()=>{setPrințesaListening(true);setPrințesaStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
-    setMateiListening(false);
-    if(mateiActiveRef.current && !mateiBusyRef.current){
-      clearTimeout(mateiRestartRef.current);
-      mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),650);
+    setPrințesaListening(false);
+    if(princessActiveRef.current && !princessBusyRef.current){
+      clearTimeout(princessRestartRef.current);
+      princessRestartRef.current=setTimeout(()=>startPrințesaRecognition(),650);
     }
   });
   useSpeechRecognitionEvent('result',event=>{
     const result=event.results?.[0]?.transcript?.trim();
-    if(result && event.isFinal && !mateiBusyRef.current) askMatei(result);
+    if(result && event.isFinal && !princessBusyRef.current) askPrințesa(result);
   });
   useSpeechRecognitionEvent('error',event=>{
-    setMateiListening(false);
+    setPrințesaListening(false);
     if(event.error==='no-speech' || event.error==='speech-timeout'){
-      if(mateiActiveRef.current && !mateiBusyRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),700);}
+      if(princessActiveRef.current && !princessBusyRef.current){clearTimeout(princessRestartRef.current);princessRestartRef.current=setTimeout(()=>startPrințesaRecognition(),700);}
     } else {
-      setMateiStatus('Microfon: '+(event.message||event.error||'eroare necunoscută'));
+      setPrințesaStatus('Microfon: '+(event.message||event.error||'eroare necunoscută'));
     }
   });
 
@@ -129,7 +129,7 @@ export default function App() {
         if (key) { setApiKey(key); setKeyDraft(key); setApiStatus('Cheie salvată pe acest telefon'); }
         if (savedTickets) setTickets(JSON.parse(savedTickets));
         if (savedHistory) setHistory(JSON.parse(savedHistory));
-        if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);setMateiStatus('Cheia Gemini este salvată. Activează conversația vocală.');}
+        if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);setPrințesaStatus('Cheia Gemini este salvată. Activează conversația vocală.');}
       } catch (_) {}
       if (alive) loadFeed();
     })();
@@ -158,17 +158,17 @@ export default function App() {
 
   const saveGeminiKey = async () => {
     const value=geminiDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
-    if(!value){await AsyncStorage.removeItem('aihub.gemini.key.v1');setGeminiKey('');setMateiStatus('Cheia Gemini a fost ștearsă.');return;}
-    await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setMateiStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
+    if(!value){await AsyncStorage.removeItem('aihub.gemini.key.v1');setGeminiKey('');setPrințesaStatus('Cheia Gemini a fost ștearsă.');return;}
+    await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setPrințesaStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
     Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
   };
-  const askMatei = async raw => {
+  const askPrințesa = async raw => {
     const question=clean(raw);
-    if(!question || mateiBusyRef.current)return;
-    if(!geminiKey){setMateiStatus('Lipsește cheia Gemini. Adaug-o în Setări.');return;}
-    mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Prințesa se gândește…');
+    if(!question || princessBusyRef.current)return;
+    if(!geminiKey){setPrințesaStatus('Lipsește cheia Gemini. Adaug-o în Setări.');return;}
+    princessBusyRef.current=true;setPrințesaBusy(true);setPrințesaStatus('Prințesa se gândește…');
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
-    setMateiMessages(old=>[...old,{role:'user',text:question}]);
+    setPrințesaMessages(old=>[...old,{role:'user',text:question}]);
     try{
       const requestBody={
         model:'gemini-3.5-flash-lite',
@@ -177,7 +177,7 @@ export default function App() {
         tools:[{type:'google_search'}],
         generation_config:{max_output_tokens:700}
       };
-      if(mateiInteractionIdRef.current) requestBody.previous_interaction_id=mateiInteractionIdRef.current;
+      if(princessInteractionIdRef.current) requestBody.previous_interaction_id=princessInteractionIdRef.current;
       const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
         method:'POST',
         headers:{
@@ -199,41 +199,41 @@ export default function App() {
         .map(part=>part.text);
       const answer=String(data.output_text||[...stepTexts,...outputTexts].join('')||'').trim();
       if(!answer)throw new Error('Gemini a răspuns fără text. Verifică accesul modelului în Google AI Studio.');
-      if(data.id)mateiInteractionIdRef.current=data.id;
-      setMateiMessages(old=>[...old,{role:'model',text:answer}]);
-      setMateiStatus('Prințesa răspunde vocal…');
+      if(data.id)princessInteractionIdRef.current=data.id;
+      setPrințesaMessages(old=>[...old,{role:'model',text:answer}]);
+      setPrințesaStatus('Prințesa răspunde vocal…');
       Speech.stop();
-      const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
+      const finishPrințesaSpeech=()=>{princessBusyRef.current=false;setPrințesaBusy(false);if(princessActiveRef.current)startPrințesaRecognition();else setPrințesaStatus('Răspuns terminat.');};
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
         const femaleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='female')
           ||romanianVoices.find(v=>/female|feminin|femeie|woman/i.test(String(v.name||'')+' '+String(v.identifier||'')));
-        Speech.speak(answer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+        Speech.speak(answer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishPrințesaSpeech,onError:finishPrințesaSpeech});
       }catch(_){
-        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:1.12,onDone:finishPrințesaSpeech,onError:finishPrințesaSpeech});
       }
     }catch(e){
       const message=String(e.message||e);
-      setMateiMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Gemini: '+message}]);
-      setMateiStatus('Eroare Gemini: '+message);
-      mateiBusyRef.current=false;setMateiBusy(false);
-      if(mateiActiveRef.current)startMateiRecognition();
+      setPrințesaMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Gemini: '+message}]);
+      setPrințesaStatus('Eroare Gemini: '+message);
+      princessBusyRef.current=false;setPrințesaBusy(false);
+      if(princessActiveRef.current)startPrințesaRecognition();
     }
   };
-  const startMateiRecognition = () => {
-    if(!mateiActiveRef.current||mateiBusyRef.current)return;
+  const startPrințesaRecognition = () => {
+    if(!princessActiveRef.current||princessBusyRef.current)return;
     try{ExpoSpeechRecognitionModule.start({lang:'ro-RO',interimResults:true,continuous:true,maxAlternatives:1,addsPunctuation:true});}
-    catch(e){setMateiStatus('Nu pot porni microfonul: '+e.message);}
+    catch(e){setPrințesaStatus('Nu pot porni microfonul: '+e.message);}
   };
-  const toggleMatei = async () => {
-    if(mateiActiveRef.current){mateiActiveRef.current=false;setMateiActive(false);clearTimeout(mateiRestartRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setMateiListening(false);setMateiStatus('Conversația vocală a fost oprită.');return;}
-    if(!geminiKey){setMateiStatus('Adaugă mai întâi cheia Gemini în Setări.');setTab('settings');return;}
+  const togglePrințesa = async () => {
+    if(princessActiveRef.current){princessActiveRef.current=false;setPrințesaActive(false);clearTimeout(princessRestartRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setPrințesaListening(false);setPrințesaStatus('Conversația vocală a fost oprită.');return;}
+    if(!geminiKey){setPrințesaStatus('Adaugă mai întâi cheia Gemini în Setări.');setTab('settings');return;}
     try{
       const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-      if(!permission.granted){setMateiStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
-      mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Prințesa este activă. Vorbește natural.');startMateiRecognition();
-    }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
+      if(!permission.granted){setPrințesaStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
+      princessActiveRef.current=true;setPrințesaActive(true);setPrințesaStatus('Prințesa este activă. Vorbește natural.');startPrințesaRecognition();
+    }catch(e){princessActiveRef.current=false;setPrințesaActive(false);setPrințesaStatus('Eroare microfon: '+e.message);}
   };
   const testGemini = async () => {
     const key=(geminiDraft||geminiKey).trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
@@ -261,7 +261,7 @@ export default function App() {
       await AsyncStorage.setItem('aihub.gemini.key.v1',key);
       setGeminiKey(key);setGeminiDraft(key);
       setGeminiTestStatus('CONEXIUNE REUȘITĂ: '+answer);
-      setMateiStatus('Cheia Gemini este validă. Poți activa conversația vocală.');
+      setPrințesaStatus('Cheia Gemini este validă. Poți activa conversația vocală.');
       Alert.alert('Gemini conectat','Cheia este validă. Prințesa poate comunica.');
     }catch(e){
       const message=String(e.message||e);
@@ -371,19 +371,19 @@ export default function App() {
           <Text style={s.muted}>Număr piețe/variante returnate: {odds.length}. Ținta de analiză este minimum 40 de piețe, dar aplicația nu inventează piețe când furnizorul nu le oferă.</Text>
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
-      {tab==='matei'&&<>
-        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Prințesa ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+      {tab==='princess'&&<>
+        <Panel style={s.hero}><Tag color={princessActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Prințesa ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
         <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
-            <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
-            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'PRINȚESA ESTE ACTIVĂ'):'MATEI ESTE OPRIT'}</Text>
-            <Button title={mateiActive?'OPREȘTE PRINȚESA':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
-            <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{mateiStatus}</Text>
+            <View style={[s.princessOrb,{backgroundColor:princessActive?'#125B55':'#17344A',borderColor:princessActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
+            <Text style={{color:princessActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{princessActive?(princessListening?'ASCULTĂ':'PRINȚESA ESTE ACTIVĂ'):'PRINȚESA ESTE OPRIT'}</Text>
+            <Button title={princessActive?'OPREȘTE PRINȚESA':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={togglePrințesa}/>
+            <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{princessStatus}</Text>
           </View>
         </Panel>
         <Heading>Conversație</Heading>
-        {mateiMessages.slice(-20).map((m,i)=><Panel key={'matei-'+i} style={{borderColor:m.role==='user'?C.blue:C.line,backgroundColor:m.role==='user'?'#10263D':C.panel}}><Text style={{fontSize:10,fontWeight:'900',color:m.role==='user'?C.blue:C.cyan}}>{m.role==='user'?'TU':'MATEI'}</Text><Text style={s.body}>{m.text}</Text></Panel>)}
-        {mateiBusy&&<Text style={s.muted}>Prințesa pregătește răspunsul…</Text>}
+        {princessMessages.slice(-20).map((m,i)=><Panel key={'princess-'+i} style={{borderColor:m.role==='user'?C.blue:C.line,backgroundColor:m.role==='user'?'#10263D':C.panel}}><Text style={{fontSize:10,fontWeight:'900',color:m.role==='user'?C.blue:C.cyan}}>{m.role==='user'?'TU':'PRINȚESA'}</Text><Text style={s.body}>{m.text}</Text></Panel>)}
+        {princessBusy&&<Text style={s.muted}>Prințesa pregătește răspunsul…</Text>}
         <Button title="Oprește vocea Prințesei" kind="secondary" onPress={()=>Speech.stop()}/>
       </>}
       {tab==='tickets'&&<>
@@ -412,10 +412,10 @@ export default function App() {
           <Button title="Șterge cheia de pe telefon" kind="ghost" onPress={()=>{setKeyDraft('');saveKey();}}/>
         </Panel>
         <Panel>
-          <Tag color={C.cyan}>MATEI · GOOGLE GEMINI</Tag>
+          <Tag color={C.cyan}>PRINȚESA · GOOGLE GEMINI</Tag>
           <Text style={s.body}>Cheia Gemini este separată de API-Football și se păstrează local pe telefon. Nu o publica în GitHub.</Text>
           <TextInput value={geminiDraft} onChangeText={setGeminiDraft} placeholder="Cheie Google Gemini API" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
-          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini"} kind="secondary" onPress={testGemini} disabled={mateiBusy||geminiTestBusy}/></View>
+          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini"} kind="secondary" onPress={testGemini} disabled={princessBusy||geminiTestBusy}/></View>
           <Text style={s.muted}>{geminiTestStatus}</Text>
           <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
         </Panel>
@@ -446,7 +446,7 @@ const s=StyleSheet.create({
   matchMeta:{flexDirection:'row',justifyContent:'space-between',marginBottom:9},comp:{fontSize:10,color:C.cyan,fontWeight:'800',maxWidth:'55%'},
   team:{fontSize:17,fontWeight:'900',color:C.text},vs:{fontSize:9,color:C.muted,marginVertical:3,fontWeight:'800'},
   matchBottom:{flexDirection:'row',justifyContent:'space-between',marginTop:10,paddingTop:9,borderTopWidth:1,borderColor:C.line},
-  mateiOrb:{width:94,height:94,borderRadius:47,borderWidth:2,alignItems:'center',justifyContent:'center'},
+  princessOrb:{width:94,height:94,borderRadius:47,borderWidth:2,alignItems:'center',justifyContent:'center'},
   input:{backgroundColor:C.panel2,borderWidth:1,borderColor:C.line,borderRadius:11,padding:12,color:C.text,marginVertical:10,fontSize:14},
   separator:{height:1,backgroundColor:C.line,marginVertical:13},sectionLabel:{color:C.cyan,fontSize:10,fontWeight:'900',letterSpacing:1},
   oddRow:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:10,borderBottomWidth:1,borderColor:C.line},odd:{color:C.green,fontWeight:'900',fontSize:16,minWidth:42,textAlign:'right'},
