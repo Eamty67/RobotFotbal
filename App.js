@@ -113,6 +113,7 @@ export default function App() {
   const mateiBusyRef = useRef(false);
   const mateiRestartRef = useRef(null);
   const mateiHistoryRef = useRef([]);
+  const mateiInteractionIdRef = useRef(null);
 
   useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
