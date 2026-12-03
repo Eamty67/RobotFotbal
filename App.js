@@ -30,36 +30,35 @@ const clean = v => String(v ?? '').trim();
 const unique = xs => [...new Map(xs.map(x => [String(x.fixtureId || [x.date,x.home,x.away].join('|')),x])).values()];
 
 async function requestMateiGemini({apiKey,contents,systemText,googleSearch=false,maxOutputTokens=700}) {
-  const models=['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'];
+  // Use the currently supported model first. Retired model IDs must not block Matei.
+  const models=['gemini-3.5-flash-lite'];
   let lastError='Gemini nu a răspuns.';
   for (const model of models) {
-    try {
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','x-goog-api-key':apiKey.trim()},
-        body:JSON.stringify({
-          system_instruction:{parts:[{text:systemText}]},
-          contents,
-          ...(googleSearch?{tools:[{google_search:{}}]}:{}),
-          generationConfig:{temperature:0.65,maxOutputTokens}
-        })
-      });
-      const data=await response.json();
-      if(response.ok) {
-        const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('').trim();
-        if(!answer) throw new Error('Gemini '+model+' nu a returnat text.');
-        return {answer,model,data};
-      }
-      const detail=data.error?.message||('HTTP '+response.status);
-      lastError=model+': '+detail;
-      const quota=response.status===429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(detail);
-      if(!quota) throw new Error(lastError);
-    } catch(error) {
-      lastError=String(error.message||error);
-      if(!/RESOURCE_EXHAUSTED|quota|rate.?limit|HTTP 429/i.test(lastError)) throw error;
+    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':apiKey.trim()},
+      body:JSON.stringify({
+        system_instruction:{parts:[{text:systemText}]},
+        contents,
+        ...(googleSearch?{tools:[{google_search:{}}]}:{}),
+        generationConfig:{temperature:0.65,maxOutputTokens}
+      })
+    });
+    let data={};
+    try { data=await response.json(); } catch (_) {}
+    if(response.ok) {
+      const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('').trim();
+      if(!answer) throw new Error('Gemini '+model+' nu a returnat text.');
+      return {answer,model,data};
     }
+    const detail=data.error?.message||('HTTP '+response.status);
+    lastError=model+': '+detail;
+    if(response.status===429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(detail)) {
+      throw new Error('Cota Gemini este epuizată pentru modelul activ. '+lastError);
+    }
+    throw new Error(lastError);
   }
-  throw new Error('Cota Gemini este epuizată pentru modelele încercate. '+lastError);
+  throw new Error(lastError);
 }
 
 function Button({title,onPress,kind='primary',small=false,disabled=false}) {
