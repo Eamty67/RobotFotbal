@@ -173,7 +173,8 @@ export default function App() {
       const requestBody={
         model:'gemini-3.5-flash-lite',
         input:question,
-        system_instruction:'Ești Matei, asistent vocal personal în limba română. Răspunde natural, clar și concis la orice întrebare, nu doar despre fotbal. Dacă nu știi sau nu ai acces la informații live, spune sincer. Nu inventa vremea, scoruri sau informații actuale.',
+        system_instruction:'Ești Matei, asistent vocal personal în limba română. Răspunde natural, clar și concis la orice întrebare, nu doar despre fotbal. Pentru întrebări despre vreme, știri, trafic, scoruri sau alte informații actuale, folosește obligatoriu Google Search și bazează răspunsul pe rezultate recente. Dacă utilizatorul nu precizează localitatea pentru vreme sau informații locale, întreabă-l în ce oraș. Nu pretinde că ai verificat live dacă instrumentul de căutare nu a returnat rezultate.',
+        tools:[{type:'google_search'}],
         generation_config:{max_output_tokens:700}
       };
       if(mateiInteractionIdRef.current) requestBody.previous_interaction_id=mateiInteractionIdRef.current;
