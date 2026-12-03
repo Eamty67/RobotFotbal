@@ -168,7 +168,7 @@ export default function App() {
     const next=[...mateiHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-16);
     setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
         method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},
         body:JSON.stringify({system_instruction:{parts:[{text:'Ești Matei, asistent vocal personal în limba română. Răspunde natural, clar și concis la orice întrebare, nu doar despre fotbal. Dacă nu știi sau nu ai acces la informații live, spune sincer. Nu inventa vremea, scoruri sau informații actuale.'}]},contents:next,generationConfig:{temperature:0.65,maxOutputTokens:700}})
       });
