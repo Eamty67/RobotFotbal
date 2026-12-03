@@ -6,6 +6,21 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "android": { "package": "ro.eamty67.aihubfotbal", "versionCode": 1 }
+    "android": {
+      "package": "ro.eamty67.aihubfotbal",
+      "versionCode": 1
+    },
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "AI HUB FOTBAL are nevoie de microfon pentru conversația vocală cu Matei.",
+          "speechRecognitionPermission": "AI HUB FOTBAL folosește recunoașterea vocală pentru a înțelege întrebările tale.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ]
+    ]
   }
 }
