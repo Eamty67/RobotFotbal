@@ -164,6 +164,7 @@ export default function App() {
     if(!question || mateiBusyRef.current)return;
     if(!geminiKey){setMateiStatus('Lipsește cheia Gemini. Adaug-o în Setări.');return;}
     mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Matei se gândește…');
+    try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     const next=[...mateiHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-16);
     setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
