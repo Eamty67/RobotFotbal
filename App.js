@@ -157,7 +157,7 @@ export default function App() {
   };
 
   const saveGeminiKey = async () => {
-    const value=geminiDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['\"]|['\"]$/g,'');
+    const value=geminiDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
     if(!value){await AsyncStorage.removeItem('aihub.gemini.key.v1');setGeminiKey('');setMateiStatus('Cheia Gemini a fost ștearsă.');return;}
     await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setMateiStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
     Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
@@ -226,7 +226,7 @@ export default function App() {
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
   };
   const testGemini = async () => {
-    const key=geminiDraft.trim()||geminiKey.trim();
+    const key=(geminiDraft||geminiKey).trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
     if(!key){setGeminiTestStatus('Introdu cheia Gemini în câmp înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Gemini, apoi apasă Testează Gemini.');return;}
     setGeminiTestBusy(true);setGeminiTestStatus('Se verifică cheia și conexiunea Gemini…');
     try{
