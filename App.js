@@ -15,7 +15,7 @@ const C = {
   green:'#45D6A0', yellow:'#FFD078', red:'#FF7888', purple:'#B7A0FF'
 };
 const TABS = [
-  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['matei','Matei'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
+  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['matei','Prințesa'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
 ];
 const todayISO = () => {
   const d = new Date();
@@ -72,7 +72,7 @@ export default function App() {
   const [geminiDraft,setGeminiDraft] = useState('');
   const [geminiTestBusy,setGeminiTestBusy] = useState(false);
   const [geminiTestStatus,setGeminiTestStatus] = useState('Introdu cheia și apasă Testează Gemini.');
-  const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Matei. Activează conversația vocală și vorbește cu mine în română.'}]);
+  const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Prințesa. Activează conversația vocală și vorbește cu mine în română.'}]);
   const [mateiListening,setMateiListening] = useState(false);
   const [mateiBusy,setMateiBusy] = useState(false);
   const [mateiActive,setMateiActive] = useState(false);
@@ -166,14 +166,14 @@ export default function App() {
     const question=clean(raw);
     if(!question || mateiBusyRef.current)return;
     if(!geminiKey){setMateiStatus('Lipsește cheia Gemini. Adaug-o în Setări.');return;}
-    mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Matei se gândește…');
+    mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Prințesa se gândește…');
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
       const requestBody={
         model:'gemini-3.5-flash-lite',
         input:question,
-        system_instruction:'Ești Matei, asistent vocal personal cu voce masculină, vorbești fluent și natural în limba română. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
+        system_instruction:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
         tools:[{type:'google_search'}],
         generation_config:{max_output_tokens:700}
       };
@@ -201,17 +201,17 @@ export default function App() {
       if(!answer)throw new Error('Gemini a răspuns fără text. Verifică accesul modelului în Google AI Studio.');
       if(data.id)mateiInteractionIdRef.current=data.id;
       setMateiMessages(old=>[...old,{role:'model',text:answer}]);
-      setMateiStatus('Matei răspunde vocal…');
+      setMateiStatus('Prințesa răspunde vocal…');
       Speech.stop();
       const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
-        const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male')
-          ||romanianVoices.find(v=>/male|masculin|barbat|barbat/i.test(String(v.name||'')+' '+String(v.identifier||'')));
-        Speech.speak(answer,{language:'ro-RO',...(maleVoice?.identifier?{voice:maleVoice.identifier}:{}),rate:0.93,pitch:maleVoice?0.92:0.68,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+        const femaleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='female')
+          ||romanianVoices.find(v=>/female|feminin|femeie|woman/i.test(String(v.name||'')+' '+String(v.identifier||'')));
+        Speech.speak(answer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
       }catch(_){
-        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:0.68,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
       }
     }catch(e){
       const message=String(e.message||e);
@@ -232,7 +232,7 @@ export default function App() {
     try{
       const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if(!permission.granted){setMateiStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
-      mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Matei este activ. Vorbește natural.');startMateiRecognition();
+      mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Prințesa este activă. Vorbește natural.');startMateiRecognition();
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
   };
   const testGemini = async () => {
@@ -262,7 +262,7 @@ export default function App() {
       setGeminiKey(key);setGeminiDraft(key);
       setGeminiTestStatus('CONEXIUNE REUȘITĂ: '+answer);
       setMateiStatus('Cheia Gemini este validă. Poți activa conversația vocală.');
-      Alert.alert('Gemini conectat','Cheia este validă. Matei poate comunica.');
+      Alert.alert('Gemini conectat','Cheia este validă. Prințesa poate comunica.');
     }catch(e){
       const message=String(e.message||e);
       setGeminiTestStatus('TEST EȘUAT: '+message);
@@ -372,19 +372,19 @@ export default function App() {
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
       {tab==='matei'&&<>
-        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Matei</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
         <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
             <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
             <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'MATEI ESTE ACTIV'):'MATEI ESTE OPRIT'}</Text>
-            <Button title={mateiActive?'OPREȘTE MATEI':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
+            <Button title={mateiActive?'OPREȘTE PRINȚESA':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
             <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{mateiStatus}</Text>
           </View>
         </Panel>
         <Heading>Conversație</Heading>
         {mateiMessages.slice(-20).map((m,i)=><Panel key={'matei-'+i} style={{borderColor:m.role==='user'?C.blue:C.line,backgroundColor:m.role==='user'?'#10263D':C.panel}}><Text style={{fontSize:10,fontWeight:'900',color:m.role==='user'?C.blue:C.cyan}}>{m.role==='user'?'TU':'MATEI'}</Text><Text style={s.body}>{m.text}</Text></Panel>)}
-        {mateiBusy&&<Text style={s.muted}>Matei pregătește răspunsul…</Text>}
-        <Button title="Oprește vocea lui Matei" kind="secondary" onPress={()=>Speech.stop()}/>
+        {mateiBusy&&<Text style={s.muted}>Prințesa pregătește răspunsul…</Text>}
+        <Button title="Oprește vocea Prințesei" kind="secondary" onPress={()=>Speech.stop()}/>
       </>}
       {tab==='tickets'&&<>
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
