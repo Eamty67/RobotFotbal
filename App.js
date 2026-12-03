@@ -70,6 +70,8 @@ export default function App() {
   const requestId = useRef(0);
   const [geminiKey,setGeminiKey] = useState('');
   const [geminiDraft,setGeminiDraft] = useState('');
+  const [geminiTestBusy,setGeminiTestBusy] = useState(false);
+  const [geminiTestStatus,setGeminiTestStatus] = useState('Introdu cheia și apasă Testează Gemini.');
   const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Matei. Activează conversația vocală și vorbește cu mine în română.'}]);
   const [mateiListening,setMateiListening] = useState(false);
   const [mateiBusy,setMateiBusy] = useState(false);
@@ -223,7 +225,40 @@ export default function App() {
       mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Matei este activ. Vorbește natural.');startMateiRecognition();
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
   };
-  const testGemini = async () => {await askMatei('Spune doar: Conexiunea Gemini funcționează.');};
+  const testGemini = async () => {
+    const key=geminiDraft.trim()||geminiKey.trim();
+    if(!key){setGeminiTestStatus('Introdu cheia Gemini în câmp înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Gemini, apoi apasă Testează Gemini.');return;}
+    setGeminiTestBusy(true);setGeminiTestStatus('Se verifică cheia și conexiunea Gemini…');
+    try{
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-goog-api-key':key},
+        body:JSON.stringify({
+          model:'gemini-3.5-flash-lite',
+          input:'Răspunde exact: Conexiunea Gemini funcționează.',
+          system_instruction:'Răspunde în limba română, foarte scurt.',
+          generation_config:{max_output_tokens:80}
+        })
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
+      const answer=String(data.output_text||(data.steps||[])
+        .filter(step=>step.type==='model_output')
+        .flatMap(step=>Array.isArray(step.content)?step.content:[])
+        .filter(part=>part.type==='text'&&part.text)
+        .map(part=>part.text).join('')||'').trim();
+      if(!answer)throw new Error('Google nu a returnat un răspuns text. Răspuns API: '+JSON.stringify(data).slice(0,500));
+      await AsyncStorage.setItem('aihub.gemini.key.v1',key);
+      setGeminiKey(key);setGeminiDraft(key);
+      setGeminiTestStatus('CONEXIUNE REUȘITĂ: '+answer);
+      setMateiStatus('Cheia Gemini este validă. Poți activa conversația vocală.');
+      Alert.alert('Gemini conectat','Cheia este validă. Matei poate comunica.');
+    }catch(e){
+      const message=String(e.message||e);
+      setGeminiTestStatus('TEST EȘUAT: '+message);
+      Alert.alert('Conexiune Gemini nereușită',message);
+    }finally{setGeminiTestBusy(false);}
+  };
 
   const testApi = async () => {
     if (!apiKey) { Alert.alert('Lipsește cheia','Introdu cheia API-Football și apasă Salvează.'); return; }
@@ -370,7 +405,8 @@ export default function App() {
           <Tag color={C.cyan}>MATEI · GOOGLE GEMINI</Tag>
           <Text style={s.body}>Cheia Gemini este separată de API-Football și se păstrează local pe telefon. Nu o publica în GitHub.</Text>
           <TextInput value={geminiDraft} onChangeText={setGeminiDraft} placeholder="Cheie Google Gemini API" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
-          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title="Testează Gemini" kind="secondary" onPress={testGemini} disabled={mateiBusy}/></View>
+          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini"} kind="secondary" onPress={testGemini} disabled={mateiBusy||geminiTestBusy}/></View>
+          <Text style={s.muted}>{geminiTestStatus}</Text>
           <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
         </Panel>
         <Panel><Tag color={C.purple}>THE RUNDOWN</Tag><Text style={s.body}>Conectorul TheRundown nu este activat în această versiune. Nu afișăm date ca și cum ar fi conectate.</Text></Panel>
