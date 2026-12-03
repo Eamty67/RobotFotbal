@@ -29,38 +29,6 @@ const dateText = value => {
 const clean = v => String(v ?? '').trim();
 const unique = xs => [...new Map(xs.map(x => [String(x.fixtureId || [x.date,x.home,x.away].join('|')),x])).values()];
 
-async function requestMateiGemini({apiKey,contents,systemText,googleSearch=false,maxOutputTokens=700}) {
-  // Use the currently supported model first. Retired model IDs must not block Matei.
-  const models=['gemini-3.5-flash-lite'];
-  let lastError='Gemini nu a răspuns.';
-  for (const model of models) {
-    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
-      method:'POST',
-      headers:{'Content-Type':'application/json','x-goog-api-key':apiKey.trim()},
-      body:JSON.stringify({
-        system_instruction:{parts:[{text:systemText}]},
-        contents,
-        ...(googleSearch?{tools:[{google_search:{}}]}:{}),
-        generationConfig:{temperature:0.65,maxOutputTokens}
-      })
-    });
-    let data={};
-    try { data=await response.json(); } catch (_) {}
-    if(response.ok) {
-      const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('').trim();
-      if(!answer) throw new Error('Gemini '+model+' nu a returnat text.');
-      return {answer,model,data};
-    }
-    const detail=data.error?.message||('HTTP '+response.status);
-    lastError=model+': '+detail;
-    if(response.status===429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(detail)) {
-      throw new Error('Cota Gemini este epuizată pentru modelul activ. '+lastError);
-    }
-    throw new Error(lastError);
-  }
-  throw new Error(lastError);
-}
-
 function Button({title,onPress,kind='primary',small=false,disabled=false}) {
   return <TouchableOpacity disabled={disabled} onPress={onPress} activeOpacity={0.8}
     style={[s.button,kind==='secondary'&&s.buttonSecondary,kind==='ghost'&&s.buttonGhost,small&&s.buttonSmall,disabled&&{opacity:0.45}]}>
@@ -241,9 +209,9 @@ export default function App() {
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
         const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male')
           ||romanianVoices.find(v=>/male|masculin|barbat|barbat/i.test(String(v.name||'')+' '+String(v.identifier||'')));
-        Speech.speak(answer,{language:'ro-RO',...(maleVoice?.identifier?{voice:maleVoice.identifier}:{}),rate:0.93,pitch:maleVoice?0.92:0.82,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+        Speech.speak(answer,{language:'ro-RO',...(maleVoice?.identifier?{voice:maleVoice.identifier}:{}),rate:0.93,pitch:maleVoice?0.92:0.68,onDone:finishMateiSpeech,onError:finishMateiSpeech});
       }catch(_){
-        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:0.82,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:0.68,onDone:finishMateiSpeech,onError:finishMateiSpeech});
       }
     }catch(e){
       const message=String(e.message||e);
@@ -268,18 +236,28 @@ export default function App() {
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
   };
   const testGemini = async () => {
-    const key=(geminiDraft||geminiKey).trim().replace(/^Bearer\\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
+    const key=(geminiDraft||geminiKey).trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
     if(!key){setGeminiTestStatus('Introdu cheia Gemini în câmp înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Gemini, apoi apasă Testează Gemini.');return;}
     setGeminiTestBusy(true);setGeminiTestStatus('Se verifică cheia și conexiunea Gemini…');
     try{
-      const result=await requestMateiGemini({
-        apiKey:key,
-        contents:[{role:'user',parts:[{text:'Răspunde exact: Conexiunea Gemini funcționează.'}]}],
-        systemText:'Răspunde în limba română, foarte scurt.',
-        googleSearch:false,
-        maxOutputTokens:80
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-goog-api-key':key},
+        body:JSON.stringify({
+          model:'gemini-3.5-flash-lite',
+          input:'Răspunde exact: Conexiunea Gemini funcționează.',
+          system_instruction:'Răspunde în limba română, foarte scurt.',
+          generation_config:{max_output_tokens:80}
+        })
       });
-      const answer=result.answer;
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
+      const answer=String(data.output_text||(data.steps||[])
+        .filter(step=>step.type==='model_output')
+        .flatMap(step=>Array.isArray(step.content)?step.content:[])
+        .filter(part=>part.type==='text'&&part.text)
+        .map(part=>part.text).join('')||'').trim();
+      if(!answer)throw new Error('Google nu a returnat un răspuns text. Răspuns API: '+JSON.stringify(data).slice(0,500));
       await AsyncStorage.setItem('aihub.gemini.key.v1',key);
       setGeminiKey(key);setGeminiDraft(key);
       setGeminiTestStatus('CONEXIUNE REUȘITĂ: '+answer);
