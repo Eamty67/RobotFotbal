@@ -372,11 +372,11 @@ export default function App() {
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
       {tab==='matei'&&<>
-        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Prințesa ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
         <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
             <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
-            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'MATEI ESTE ACTIV'):'MATEI ESTE OPRIT'}</Text>
+            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'PRINȚESA ESTE ACTIVĂ'):'MATEI ESTE OPRIT'}</Text>
             <Button title={mateiActive?'OPREȘTE PRINȚESA':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
             <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{mateiStatus}</Text>
           </View>
