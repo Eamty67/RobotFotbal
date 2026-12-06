@@ -401,7 +401,14 @@ export default function App() {
             <Text style={s.odd}>{o.odd??'—'}</Text>
             {o.odd&&<Button title="+" small kind="secondary" onPress={()=>addManualPick(o)}/>}
           </View>)}
-          <Text style={s.muted}>Număr piețe/variante returnate: {odds.length}. Ținta de analiză este minimum 40 de piețe, dar aplicația nu inventează piețe când furnizorul nu le oferă.</Text>
+          <View style={s.separator}/>
+          <Text style={s.sectionLabel}>INTERVALE DE GOLURI</Text>
+          {((feed?.matchIntelligence?.[String(selected.date)+'|'+selected.home+'|'+selected.away]?.markets)||[]).filter(m=>m.code==='GOAL_INTERVAL').map((m,i)=><View key={'gi'+i}>
+            <Text style={s.body}>{m.name}: {m.status==='odds_available'?'cote disponibile':'nu există cote publicate pentru acest meci'}</Text>
+            {(m.offers||[]).map((offer,k)=><Text key={k} style={s.muted}>{offer.selection} · cotă {offer.odds??'—'} · {offer.bookmaker||offer.source||'sursă'}</Text>)}
+          </View>)}
+          {!(feed?.matchIntelligence?.[String(selected.date)+'|'+selected.home+'|'+selected.away]?.markets||[]).some(m=>m.code==='GOAL_INTERVAL')&&<Text style={s.muted}>Intervalele de goluri sunt urmărite separat. Vor apărea aici numai dacă furnizorul publică efectiv selecțiile și cotele.</Text>}
+          <Text style={s.muted}>Număr piețe/variante returnate: {odds.length}. Sunt afișate numai cotele reale primite de la furnizor; lipsurile rămân marcate ca indisponibile.</Text>
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
       {tab==='matei'&&<>
