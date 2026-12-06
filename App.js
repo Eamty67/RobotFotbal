@@ -180,7 +180,7 @@ export default function App() {
     setPrințesaMessages(old=>[...old,{role:'user',text:question}]);
     try{
       const todayFixtures=fixtures.filter(x=>x.date===today).map(x=>({ora:x.time||'TBA',competitie:x.competition||'Nespecificată',gazde:x.home||'',oaspeti:x.away||'',sursa:x.source||'necunoscută'}));
-      const appContext='\\n\\nCONTEXT DIN APLICAȚIA AI HUB: Data locală: '+today+'. Meciuri programate azi în feed-ul aplicației: '+(todayFixtures.length?JSON.stringify(todayFixtures):'Nu există meciuri disponibile în feed pentru această dată.')+'. Feed actualizat: '+(feed?.generatedAt||'dată necunoscută')+'. Pentru întrebări despre meciurile de azi, folosește această listă și nu inventa meciuri sau ore.';
+      const appContext='\n\nCONTEXT DIN APLICAȚIA AI HUB: Data locală: '+today+'. Meciuri programate azi în feed-ul aplicației: '+(todayFixtures.length?JSON.stringify(todayFixtures):'Nu există meciuri disponibile în feed pentru această dată.')+'. Feed actualizat: '+(feed?.generatedAt||'dată necunoscută')+'. Pentru întrebări despre meciurile de azi, folosește această listă și nu inventa meciuri sau ore.';
       const history=[...princessHistoryRef.current,{role:'user',parts:[{text:question+appContext}]}].slice(-20);
       const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
         method:'POST',
