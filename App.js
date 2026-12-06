@@ -27,6 +27,16 @@ const dateText = value => {
   return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString('ro-RO',{weekday:'short',day:'2-digit',month:'short'});
 };
 const clean = v => String(v ?? '').trim();
+const normTeam = v => String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const splitMatch = item => { const p=String(item.match||'').split(/\s+[–-]\s+/); return {home:item.home||p[0]||'',away:item.away||p[1]||''}; };
+const settleScore = (market,selection,hg,ag,home,away) => {
+ const m=String(market||'').toLowerCase(),s=String(selection||'').toLowerCase().trim(),total=hg+ag,n=s.match(/\d+(?:[.,]\d+)?/),line=n?Number(n[0].replace(',','.')):null;
+ if(/both teams|both teams to score|gg|btts/.test(m)){const yes=hg>0&&ag>0;if(/yes|da/.test(s))return yes;if(/no|nu/.test(s))return !yes;}
+ if(/double chance/.test(m)){if(/home.*draw|1x/.test(s))return hg>=ag;if(/draw.*away|x2/.test(s))return ag>=hg;if(/home.*away|12/.test(s))return hg!==ag;}
+ if(/total|over.?under|goals/.test(m)&&line!==null){if(total===line)return 'void';if(/over|peste/.test(s))return total>line;if(/under|sub/.test(s))return total<line;}
+ if(/moneyline|match winner|1x2|winner/.test(m)){const p=normTeam(selection),h=normTeam(home),a=normTeam(away);if(/draw|egal/.test(s)||s==='x')return hg===ag;if(/home|local|^1$/.test(s)||p===h)return hg>ag;if(/away|oaspeti|^2$/.test(s)||p===a)return ag>hg;}
+ return null;
+};
 const unique = xs => [...new Map(xs.map(x => [String(x.fixtureId || [x.date,x.home,x.away].join('|')),x])).values()];
 
 function Button({title,onPress,kind='primary',small=false,disabled=false}) {
@@ -264,34 +274,41 @@ export default function App() {
   };
 
   const loadOdds = async match => {
-    setSelected(match); setOdds([]); setOddsStatus('Se caută cotele reale disponibile…');
-    if (!apiKey || !match.fixtureId) {
-      setOddsStatus(!apiKey ? 'Pentru cote live configurează cheia API-Football în Setări.' : 'Acest meci nu are ID API-Football în feed-ul public. Nu afișăm cote inventate.');
-      setTab('analysis'); return;
-    }
-    const id=++requestId.current;
-    try {
-      const r=await fetch('https://v3.football.api-sports.io/odds?fixture='+encodeURIComponent(match.fixtureId),{headers:{'x-apisports-key':apiKey}});
-      const j=await r.json();
-      if (!r.ok || (j.errors && Object.keys(j.errors).length)) throw new Error(JSON.stringify(j.errors));
-      if (id!==requestId.current) return;
-      const rows=[];
-      (j.response||[]).forEach(item=>(item.bookmakers||[]).forEach(book=>(book.bets||[]).forEach(bet=>(bet.values||[]).forEach(v=>{
-        const price=Number(v.odd);
-        rows.push({book:book.name,market:bet.name,selection:v.value,odd:Number.isFinite(price)?price:null});
-      }))));
-      setOdds(rows);
-      setOddsStatus(rows.length ? 'Cote preluate din API-Football. Sunt afișate numai valorile primite.' : 'API-Football nu a returnat cote pentru acest meci.');
-    } catch(e) { if(id===requestId.current) setOddsStatus('Nu s-au putut prelua cotele: '+e.message); }
-    setTab('analysis');
+    setSelected(match);setOdds([]);setOddsStatus('Se caută cotele reale disponibile…');setTab('analysis');
+    const id=++requestId.current,same=(a,b)=>normTeam(a)===normTeam(b);
+    const cached=(Array.isArray(feed?.odds)?feed.odds:[]).filter(o=>(match.eventId&&o.eventId&&String(match.eventId)===String(o.eventId))||(String(o.date||'').slice(0,10)===String(match.date||'').slice(0,10)&&same(o.home,match.home)&&same(o.away,match.away))).map(o=>({book:o.bookmaker||o.source||'TheRundown',market:o.market,selection:o.selection,odd:Number(o.odds),source:o.source||'Feed verificat'})).filter(o=>Number.isFinite(o.odd)&&o.odd>1);
+    if(cached.length){setOdds(cached);setOddsStatus('Cote reale găsite în feed: '+cached.length+' variante.');return;}
+    if(apiKey&&match.fixtureId){
+      try{const r=await fetch('https://v3.football.api-sports.io/odds?fixture='+encodeURIComponent(match.fixtureId),{headers:{'x-apisports-key':apiKey}});const j=await r.json();if(!r.ok||(j.errors&&Object.keys(j.errors).length))throw new Error(JSON.stringify(j.errors));if(id!==requestId.current)return;
+        const rows=[];(j.response||[]).forEach(item=>(item.bookmakers||[]).forEach(book=>(book.bets||[]).forEach(bet=>(bet.values||[]).forEach(v=>{const price=Number(v.odd);if(Number.isFinite(price)&&price>1)rows.push({book:book.name,market:bet.name,selection:v.value,odd:price,source:'API-Football'});})))));
+        setOdds(rows);setOddsStatus(rows.length?'Cote reale preluate din API-Football.':'API-Football nu a returnat cote pentru acest meci.');
+      }catch(e){if(id===requestId.current)setOddsStatus('Nu există cote în feed; API-Football: '+e.message);}
+    }else setOddsStatus(apiKey?'Nu există cote în feed și meciul nu are fixture ID API-Football.':'Nu există cote în feed pentru acest meci. Configurează API-Football în Setări pentru o a doua sursă. Nu afișăm cote inventate.');
   };
-
   const addManualPick = async row => {
-    const item={id:String(Date.now()),match:selected.home+' – '+selected.away,market:row.market,selection:row.selection,odd:row.odd,status:'pending'};
-    const updated=[...tickets,item];
-    setTickets(updated);
-    await AsyncStorage.setItem('aihub.tickets.v1',JSON.stringify(updated));
-    Alert.alert('Selecție adăugată','Selecția a fost salvată în lista biletului manual.');
+    const item={id:String(Date.now()),match:selected.home+' – '+selected.away,home:selected.home,away:selected.away,date:selected.date,fixtureId:selected.fixtureId||null,eventId:selected.eventId||null,competition:selected.competition||'',market:row.market,selection:row.selection,odd:row.odd,source:row.source||row.book||'feed',status:'pending'};
+    const updated=[...tickets,item];setTickets(updated);await AsyncStorage.setItem('aihub.tickets.v1',JSON.stringify(updated));
+    Alert.alert('Selecție adăugată','Selecția a fost salvată cu datele meciului pentru verificare automată.');
+  };
+  const verifyTickets = async () => {
+    const pending=tickets.filter(x=>x.status==='pending');if(!pending.length){Alert.alert('Verificare bilete','Nu există selecții în așteptare.');return;}
+    setBusy(true);let updated=[...tickets],checked=0,settled=0,unresolved=0;
+    try{
+      const dates=[...new Set(pending.map(x=>x.date).filter(Boolean))],apiMatches={};
+      if(apiKey)for(const day of dates){try{const r=await fetch('https://v3.football.api-sports.io/fixtures?'+new URLSearchParams({date:day,timezone:'Europe/Bucharest'}),{headers:{'x-apisports-key':apiKey}});const j=await r.json();if(r.ok&&!j.errors)apiMatches[day]=j.response||[];}catch(_){}}
+      for(const ticket of pending){checked++;const teams=splitMatch(ticket),nh=normTeam(teams.home),na=normTeam(teams.away),day=String(ticket.date||'').slice(0,10);
+        const result=(feed?.results||[]).find(x=>String(x.date||'').slice(0,10)===day&&normTeam(x.home)===nh&&normTeam(x.away)===na);
+        let score=result&&result.homeGoals!==null&&result.homeGoals!==undefined&&result.awayGoals!==null&&result.awayGoals!==undefined?{home:Number(result.homeGoals),away:Number(result.awayGoals)}:null;
+        const fx=(apiMatches[day]||[]).find(x=>(ticket.fixtureId&&String(x.fixture?.id)===String(ticket.fixtureId))||(normTeam(x.teams?.home?.name)===nh&&normTeam(x.teams?.away?.name)===na));
+        if(fx&&['FT','AET','PEN'].includes(fx.fixture?.status?.short))score={home:Number(fx.goals?.home),away:Number(fx.goals?.away)};
+        if(score&&Number.isFinite(score.home)&&Number.isFinite(score.away)){const outcome=settleScore(ticket.market,ticket.selection,score.home,score.away,teams.home,teams.away);
+          if(outcome===true||outcome===false||outcome==='void'){const status=outcome==='void'?'void':outcome?'won':'lost';updated=updated.map(x=>x.id===ticket.id?{...x,status,verifiedAt:new Date().toISOString(),verifiedScore:score.home+'-'+score.away}:x);settled++;}else unresolved++;
+        }else unresolved++;
+      }
+      setTickets(updated);await AsyncStorage.setItem('aihub.tickets.v1',JSON.stringify(updated));
+      const newHistory=updated.filter(x=>x.verifiedAt&&!history.some(h=>h.id===x.id&&h.verifiedAt===x.verifiedAt));if(newHistory.length){const h=[...newHistory,...history];setHistory(h);await AsyncStorage.setItem('aihub.history.v1',JSON.stringify(h));}
+      Alert.alert('Verificare terminată','Verificate: '+checked+'\nActualizate: '+settled+'\nNeconfirmate: '+unresolved+(apiKey?'\nSursă: API-Football + feed':'\nConfigurează API-Football pentru verificări suplimentare. Nu s-au inventat rezultate.'));
+    }finally{setBusy(false);}
   };
   const setResult = async (id,status) => {
     const updated=tickets.map(x=>x.id===id?{...x,status}:x);
@@ -379,9 +396,10 @@ export default function App() {
           </View>)}
         </Panel> : <Panel><Text style={s.muted}>Robotul nu a găsit încă suficiente selecții verificate în intervalul 1,10–1,50. Nu afișăm cote inventate. {feed?.ticket?.status==='insufficient_verified_selections'?'Mai sunt necesare selecții eligibile.':''}</Text></Panel>}
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
+        <View style={s.row}><Button title={busy?'Se verifică…':'VERIFICĂ BILETELE SALVATE'} onPress={verifyTickets} disabled={busy||!tickets.some(x=>x.status==='pending')}/></View>
         <Panel><Text style={s.body}>Selecțiile adăugate manual din cotele reale rămân separate de biletul automat.</Text><Text style={s.muted}>Selecții manuale salvate: {tickets.length}</Text></Panel>
         {tickets.map((x)=><Panel key={x.id}>
-          <Text style={s.body}>{x.match}</Text><Text style={s.muted}>{x.market} · {x.selection} · cotă {x.odd??'—'}</Text>
+          <Text style={s.body}>{x.match}</Text><Text style={s.muted}>{x.market} · {x.selection} · cotă {x.odd??'—'}</Text>{x.verifiedScore&&<Text style={s.muted}>Scor verificat: {x.verifiedScore}</Text>}
           <View style={s.row}><Tag color={x.status==='won'?C.green:x.status==='lost'?C.red:x.status==='void'?C.muted:C.yellow}>{x.status==='won'?'CÂȘTIGAT':x.status==='lost'?'PIERDUT':x.status==='void'?'ANULAT':'ÎN AȘTEPTARE'}</Tag>
             <Button title="Câștigat" small kind="secondary" onPress={()=>setResult(x.id,'won')}/><Button title="Pierdut" small kind="secondary" onPress={()=>setResult(x.id,'lost')}/><Button title="Void" small kind="ghost" onPress={()=>setResult(x.id,'void')}/></View>
         </Panel>)}
@@ -410,7 +428,7 @@ export default function App() {
           <Text style={s.muted}>{geminiTestStatus}</Text>
           <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
         </Panel>
-        <Panel><Tag color={C.purple}>THE RUNDOWN</Tag><Text style={s.body}>Conectorul TheRundown nu este activat în această versiune. Nu afișăm date ca și cum ar fi conectate.</Text></Panel>
+        <Panel><Tag color={C.purple}>THE RUNDOWN</Tag><Text style={s.body}>Cotele TheRundown colectate sunt citite din feed și asociate meciului prin ID-ul evenimentului sau prin echipe și dată. API-Football este sursa suplimentară dacă introduci cheia personală.</Text></Panel>
         <Panel><Tag color={C.blue}>DATE PUBLICE</Tag><Text style={s.body}>Meciurile din feed-ul public sunt orientative și pot avea întârzieri. Pentru cote live este necesar un furnizor API cu plan și endpoint-uri care permit accesul.</Text><Text style={s.muted}>Stocarea cheii pe dispozitiv este locală; nu este un seif hardware și nu trebuie partajată.</Text></Panel>
       </>}
       <View style={{height:24}}/>
