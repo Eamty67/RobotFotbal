@@ -198,16 +198,21 @@ export default function App() {
       setPrințesaMessages(old=>[...old,{role:'model',text:answer}]);
       setPrințesaStatus('Prințesa răspunde vocal…');
       Speech.stop();
-      const finishPrințesaSpeech=()=>{princessBusyRef.current=false;setPrințesaBusy(false);if(princessActiveRef.current)startPrințesaRecognition();else setPrințesaStatus('Răspuns terminat.');};
+      let speechFinished=false;
+      const finishPrințesaSpeech=()=>{if(speechFinished)return;speechFinished=true;princessBusyRef.current=false;setPrințesaBusy(false);if(princessActiveRef.current)startPrințesaRecognition();else setPrințesaStatus('Răspuns terminat.');};
+      const speakFallback=()=>{
+        setPrințesaStatus('Vocea română nu este disponibilă pe telefon. Încerc vocea implicită Android…');
+        Speech.speak(answer,{rate:0.93,pitch:1.05,onStart:()=>setPrințesaStatus('Prințesa vorbește…'),onDone:finishPrințesaSpeech,onStopped:finishPrințesaSpeech,onError:(err)=>{setPrințesaStatus('Eroare voce Android: '+(err?.message||'motorul vocal nu a pornit'));finishPrințesaSpeech();}});
+      };
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
         const femaleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='female')
           ||romanianVoices.find(v=>/female|feminin|femeie|woman/i.test(String(v.name||'')+' '+String(v.identifier||'')));
-        Speech.speak(answer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishPrințesaSpeech,onError:finishPrințesaSpeech});
-      }catch(_){
-        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:1.12,onDone:finishPrințesaSpeech,onError:finishPrințesaSpeech});
-      }
+        if(romanianVoices.length){
+          Speech.speak(answer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onStart:()=>setPrințesaStatus('Prințesa vorbește în română…'),onDone:finishPrințesaSpeech,onStopped:finishPrințesaSpeech,onError:speakFallback});
+        }else speakFallback();
+      }catch(_){speakFallback();}
     }catch(e){
       const message=String(e.message||e);
       setPrințesaMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Gemini: '+message}]);
