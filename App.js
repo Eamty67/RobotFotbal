@@ -71,7 +71,11 @@ export default function App() {
   const [geminiKey,setGeminiKey] = useState('');
   const [geminiDraft,setGeminiDraft] = useState('');
   const [geminiTestBusy,setGeminiTestBusy] = useState(false);
-  const [geminiTestStatus,setGeminiTestStatus] = useState('Introdu cheia și apasă Testează Gemini.');
+  const [geminiTestStatus,setGeminiTestStatus] = useState('Gemini este păstrat ca variantă veche.');
+  const [perplexityKey,setPerplexityKey] = useState('');
+  const [perplexityDraft,setPerplexityDraft] = useState('');
+  const [perplexityTestBusy,setPerplexityTestBusy] = useState(false);
+  const [perplexityTestStatus,setPerplexityTestStatus] = useState('Adaugă cheia Perplexity și testează accesul web.');
   const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Prințesa. Activează conversația vocală și vorbește cu mine în română.'}]);
   const [mateiListening,setMateiListening] = useState(false);
   const [mateiBusy,setMateiBusy] = useState(false);
@@ -81,7 +85,7 @@ export default function App() {
   const mateiBusyRef = useRef(false);
   const mateiRestartRef = useRef(null);
   const mateiHistoryRef = useRef([]);
-  const mateiInteractionIdRef = useRef(null);
+  const mateiPerplexityResponseIdRef = useRef(null);
 
   useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
@@ -122,14 +126,15 @@ export default function App() {
     let alive = true;
     (async () => {
       try {
-        const [key,savedTickets,savedHistory,savedGeminiKey] = await Promise.all([
-          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1')
+        const [key,savedTickets,savedHistory,savedGeminiKey,savedPerplexityKey] = await Promise.all([
+          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1'),AsyncStorage.getItem('aihub.perplexity.key.v1')
         ]);
         if (!alive) return;
         if (key) { setApiKey(key); setKeyDraft(key); setApiStatus('Cheie salvată pe acest telefon'); }
         if (savedTickets) setTickets(JSON.parse(savedTickets));
         if (savedHistory) setHistory(JSON.parse(savedHistory));
-        if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);setMateiStatus('Cheia Gemini este salvată. Activează conversația vocală.');}
+        if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);}
+        if (savedPerplexityKey) {setPerplexityKey(savedPerplexityKey);setPerplexityDraft(savedPerplexityKey);setMateiStatus('Perplexity este configurat. Activează conversația vocală.');}
       } catch (_) {}
       if (alive) loadFeed();
     })();
@@ -162,46 +167,42 @@ export default function App() {
     await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setMateiStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
     Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
   };
+  const savePerplexityKey = async () => {
+    const value=perplexityDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['\\\"]|['\\\"]$/g,'').trim();
+    if(!value){await AsyncStorage.removeItem('aihub.perplexity.key.v1');setPerplexityKey('');setMateiStatus('Cheia Perplexity a fost ștearsă.');return;}
+    await AsyncStorage.setItem('aihub.perplexity.key.v1',value);setPerplexityKey(value);setMateiStatus('Cheia Perplexity salvată local. Poți testa conexiunea.');
+    Alert.alert('Salvat','Cheia Perplexity a fost salvată local pe acest telefon.');
+  };
   const askMatei = async raw => {
     const question=clean(raw);
     if(!question || mateiBusyRef.current)return;
-    if(!geminiKey){setMateiStatus('Lipsește cheia Gemini. Adaug-o în Setări.');return;}
+    if(!perplexityKey){setMateiStatus('Lipsește cheia Perplexity. Adaug-o în Setări.');return;}
     mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Prințesa se gândește…');
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
       const requestBody={
-        model:'gemini-3.5-flash-lite',
+        model:'perplexity/sonar',
         input:question,
-        system_instruction:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
-        tools:[{type:'google_search'}],
-        generation_config:{max_output_tokens:700}
+        instructions:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
+        tools:[{type:'web_search'}],
+        max_output_tokens:600
       };
-      if(mateiInteractionIdRef.current) requestBody.previous_interaction_id=mateiInteractionIdRef.current;
-      let response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+      if(mateiPerplexityResponseIdRef.current) requestBody.previous_response_id=mateiPerplexityResponseIdRef.current;
+      let response=await fetch('https://api.perplexity.ai/v1/agent',{
         method:'POST',
-        headers:{
-          'Content-Type':'application/json',
-          'x-goog-api-key':geminiKey.trim(),
-          'Api-Revision':'2026-05-20'
-        },
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+perplexityKey.trim()},
         body:JSON.stringify(requestBody)
       });
       let data=await response.json();
       if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
-      const stepTexts=(data.steps||[])
-        .filter(step=>step.type==='model_output')
-        .flatMap(step=>Array.isArray(step.content)?step.content:[])
-        .filter(part=>part.type==='text'&&part.text)
-        .map(part=>part.text);
-      const outputTexts=(data.outputs||[])
-        .filter(part=>part.type==='text'&&part.text)
-        .map(part=>part.text);
-      const answer=String(data.output_text||[...stepTexts,...outputTexts].join('')||'').trim();
-      if(!answer)throw new Error('Gemini a răspuns fără text. Verifică accesul modelului în Google AI Studio.');
-      if(data.id)mateiInteractionIdRef.current=data.id;
+      const outputTexts=(data.output||[]).filter(item=>item.type==='message').flatMap(item=>Array.isArray(item.content)?item.content:[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text);
+      const answer=String(data.output_text||outputTexts.join('')||'').trim();
+      if(!answer)throw new Error('Perplexity nu a returnat un răspuns text. Verifică accesul și creditele API.');
+      if(data.id)mateiPerplexityResponseIdRef.current=data.id;
       setMateiMessages(old=>[...old,{role:'model',text:answer}]);
-      setMateiStatus('Prințesa răspunde vocal…');
+      const searched=(data.output||[]).some(item=>item.type==='search_results');
+      setMateiStatus(searched?'Am verificat și informații de pe internet. Îți răspund…':'Îți răspund vocal…');
       Speech.stop();
       const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
       try{
@@ -215,8 +216,8 @@ export default function App() {
       }
     }catch(e){
       const message=String(e.message||e);
-      setMateiMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Gemini: '+message}]);
-      setMateiStatus('Eroare Gemini: '+message);
+      setMateiMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Perplexity: '+message}]);
+      setMateiStatus('Eroare Perplexity: '+message);
       mateiBusyRef.current=false;setMateiBusy(false);
       if(mateiActiveRef.current)startMateiRecognition();
     }
@@ -228,12 +229,30 @@ export default function App() {
   };
   const toggleMatei = async () => {
     if(mateiActiveRef.current){mateiActiveRef.current=false;setMateiActive(false);clearTimeout(mateiRestartRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setMateiListening(false);setMateiStatus('Conversația vocală a fost oprită.');return;}
-    if(!geminiKey){setMateiStatus('Adaugă mai întâi cheia Gemini în Setări.');setTab('settings');return;}
+    if(!perplexityKey){setMateiStatus('Adaugă mai întâi cheia Perplexity în Setări.');setTab('settings');return;}
     try{
       const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if(!permission.granted){setMateiStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
       mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Prințesa este activă. Vorbește natural.');startMateiRecognition();
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
+  };
+  const testPerplexity = async () => {
+    const key=(perplexityDraft||perplexityKey).trim().replace(/^Bearer\\s+/i,'').replace(/^['\\\"]|['\\\"]$/g,'').trim();
+    if(!key){setPerplexityTestStatus('Introdu cheia Perplexity înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Perplexity în câmp.');return;}
+    setPerplexityTestBusy(true);setPerplexityTestStatus('Se verifică API-ul și căutarea pe internet…');
+    try{
+      const response=await fetch('https://api.perplexity.ai/v1/agent',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify({model:'perplexity/sonar',input:'Caută pe internet și spune în română ce dată este astăzi în România. Confirmă că ai folosit căutarea web.',tools:[{type:'web_search'}],max_output_tokens:120})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
+      const searched=(data.output||[]).some(item=>item.type==='search_results');
+      if(!searched)throw new Error('Cheia a fost acceptată, dar API-ul nu a returnat rezultate de căutare web. Verifică accesul și creditele Perplexity.');
+      const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text').map(part=>part.text).join('')||'').trim();
+      if(!answer)throw new Error('Căutarea web a pornit, dar nu a venit un răspuns.');
+      await AsyncStorage.setItem('aihub.perplexity.key.v1',key);setPerplexityKey(key);setPerplexityDraft(key);
+      setPerplexityTestStatus('CONECTATĂ LA INTERNET: '+answer);setMateiStatus('Perplexity este conectat. Activează conversația vocală.');
+      Alert.alert('Perplexity conectat','Cheia este validă și căutarea pe internet a funcționat.');
+    }catch(e){const message=String(e.message||e);setPerplexityTestStatus('TEST EȘUAT: '+message);Alert.alert('Conexiune Perplexity nereușită',message);}
+    finally{setPerplexityTestBusy(false);}
   };
   const testGemini = async () => {
     const key=(geminiDraft||geminiKey).trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
@@ -375,17 +394,15 @@ export default function App() {
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
       {tab==='matei'&&<>
-        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GEMINI</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL PERPLEXITY</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
         <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
             <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
-            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'MATEI ESTE ACTIV'):'MATEI ESTE OPRIT'}</Text>
+            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'PRINȚESA ESTE ACTIVĂ'):'PRINȚESA ESTE OPRITĂ'}</Text>
             <Button title={mateiActive?'OPREȘTE PRINȚESA':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
             <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{mateiStatus}</Text>
           </View>
         </Panel>
-        <Heading>Conversație</Heading>
-        {mateiMessages.slice(-20).map((m,i)=><Panel key={'matei-'+i} style={{borderColor:m.role==='user'?C.blue:C.line,backgroundColor:m.role==='user'?'#10263D':C.panel}}><Text style={{fontSize:10,fontWeight:'900',color:m.role==='user'?C.blue:C.cyan}}>{m.role==='user'?'TU':'MATEI'}</Text><Text style={s.body}>{m.text}</Text></Panel>)}
         {mateiBusy&&<Text style={s.muted}>Prințesa pregătește răspunsul…</Text>}
         <Button title="Oprește vocea Prințesei" kind="secondary" onPress={()=>Speech.stop()}/>
       </>}
@@ -415,7 +432,15 @@ export default function App() {
           <Button title="Șterge cheia de pe telefon" kind="ghost" onPress={()=>{setKeyDraft('');saveKey();}}/>
         </Panel>
         <Panel>
-          <Tag color={C.cyan}>MATEI · GOOGLE GEMINI</Tag>
+          <Tag color={C.green}>PRINȚESA · PERPLEXITY CU CĂUTARE WEB</Tag>
+          <Text style={s.body}>Motorul de răspuns folosește Perplexity Agent API și poate căuta pe internet. Cheia se păstrează local pe telefon; nu o publica în GitHub. Utilizarea API poate costa în funcție de consum și de creditele contului.</Text>
+          <TextInput value={perplexityDraft} onChangeText={setPerplexityDraft} placeholder="Cheie Perplexity API (pplx-...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
+          <View style={s.row}><Button title="Salvează cheia Perplexity" onPress={savePerplexityKey}/><Button title={perplexityTestBusy?"Se testează…":"Testează internetul"} kind="secondary" onPress={testPerplexity} disabled={perplexityTestBusy||mateiBusy}/></View>
+          <Text style={s.muted}>{perplexityTestStatus}</Text>
+          <Text style={s.muted}>{perplexityKey?'Cheia Perplexity este salvată local.':'Cheia Perplexity nu este configurată.'}</Text>
+        </Panel>
+        <Panel>
+          <Tag color={C.cyan}>MATEI · GOOGLE GEMINI (PĂSTRAT)</Tag>
           <Text style={s.body}>Cheia Gemini este separată de API-Football și se păstrează local pe telefon. Nu o publica în GitHub.</Text>
           <TextInput value={geminiDraft} onChangeText={setGeminiDraft} placeholder="Cheie Google Gemini API" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
           <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini"} kind="secondary" onPress={testGemini} disabled={mateiBusy||geminiTestBusy}/></View>
