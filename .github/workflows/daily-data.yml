@@ -1,4 +1,5 @@
 name: Daily AI football scan and learning
+# Keep this workflow mirrored on main so GitHub scheduled runs are enabled.
 on:
   push:
     branches: [AI-Hub]
