@@ -132,6 +132,19 @@ def fetch_therundown():
           if TODAY <= d <= END: active_dates.append(d.isoformat())
         except Exception: continue
       for d in sorted(set(active_dates)):
+        interval_ids=[]
+        # The market catalog is a zero-data-point lookup. Discover the provider's
+        # actual goal-range market IDs instead of guessing numeric IDs.
+        try:
+          catalog=get_json(f"https://therundown.io/api/v2/sports/{sport_id}/markets/{d}?include_counts=1",headers,timeout=10)
+          definitions=catalog if isinstance(catalog,list) else (catalog.get("markets") or catalog.get("response") or [])
+          for definition in definitions:
+            market_name=str(definition.get("name") or definition.get("market_name") or "").casefold()
+            market_id=definition.get("id") or definition.get("market_id")
+            if market_id is not None and (("goal" in market_name or "total" in market_name) and any(x in market_name for x in ("range","interval","between"))):
+              interval_ids.append(str(market_id))
+        except Exception as e:
+          print("TheRundown goal-range catalog unavailable",sport_id,d,str(e))
         params=urllib.parse.urlencode({
           "market_ids":"1,3", "affiliate_ids":"19,22,23",
           "main_line":"true", "hide_closed":"true"
@@ -139,6 +152,26 @@ def fetch_therundown():
         url=f"https://therundown.io/api/v2/sports/{sport_id}/events/{d}?{params}"
         try:
           payload=get_json(url,headers,timeout=12)
+          # Request discovered goal-range markets separately so main-line totals
+          # do not expand into every alternate line and consume unnecessary quota.
+          if interval_ids:
+            extra_params=urllib.parse.urlencode({
+              "market_ids":",".join(interval_ids[:12]), "affiliate_ids":"19,22,23",
+              "main_line":"false", "hide_closed":"true"
+            })
+            extra_url=f"https://therundown.io/api/v2/sports/{sport_id}/events/{d}?{extra_params}"
+            try:
+              extra=get_json(extra_url,headers,timeout=12)
+              base_events={str(x.get("event_id")):x for x in payload.get("events",[])}
+              for extra_event in extra.get("events",[]):
+                eid=str(extra_event.get("event_id"))
+                if eid in base_events:
+                  existing=base_events[eid].setdefault("markets",[])
+                  existing.extend(extra_event.get("markets",[]))
+                else:
+                  payload.setdefault("events",[]).append(extra_event)
+            except Exception as e:
+              print("TheRundown goal-range prices unavailable",sport_id,d,str(e))
           for ev in payload.get("events",[]):
             teams=ev.get("teams") or []
             home_obj=next((x for x in teams if x.get("is_away") is False),None)
@@ -153,8 +186,8 @@ def fetch_therundown():
               "competition":league,"eventId":ev.get("event_id"),"source":"TheRundown"})
             for market in ev.get("markets",[]):
               market_id=int(market.get("market_id") or 0)
-              if market_id not in (1,3): continue
               market_name=market.get("name") or ("moneyline" if market_id==1 else "total")
+              if market_id not in (1,3) and not (("goal" in market_name.casefold() or "total" in market_name.casefold()) and any(x in market_name.casefold() for x in ("range","interval","between"))): continue
               for participant in market.get("participants",[]):
                 participant_name=(participant.get("name") or participant.get("participant_name") or "").strip()
                 for line in participant.get("lines",[]) or [{}]:
