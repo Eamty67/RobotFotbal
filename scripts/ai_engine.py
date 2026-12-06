@@ -305,7 +305,7 @@ def main():
           elif "12" in selection: outcome=(hg!=ag)
         elif ("total" in market or "over" in selection or "under" in selection) and ("over" in selection or "under" in selection):
           import re
-          match_line=re.search(r"(?:over|under)\\s*([0-9]+(?:[.,][0-9]+)?)",selection)
+          match_line=re.search(r"(?:over|under)\s*([0-9]+(?:[.,][0-9]+)?)",selection)
           if match_line:
             line=float(match_line.group(1).replace(",","."))
             if total==line: outcome=None
