@@ -1,0 +1,42 @@
+name: Daily AI football scan and learning
+on:
+  push:
+    branches: [AI-Hub]
+    paths:
+      - 'scripts/ai_engine.py'
+      - '.github/workflows/daily-data.yml'
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: AI-Hub
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate collector syntax
+        run: python -m py_compile scripts/ai_engine.py
+      - name: Collect public and free-tier provider data, evaluate yesterday and build today's ticket
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
+          THERUNDOWN_API_KEY: ${{ secrets.THERUNDOWN_API_KEY }}
+        run: python scripts/ai_engine.py
+      - name: Commit daily data and learning history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/football-data.json data/learning-history.json
+          if git diff --cached --quiet; then
+            echo "No data changes"
+          else
+            git commit -m "Daily AI football scan, ticket and learning update"
+            git push origin AI-Hub
+          fi
