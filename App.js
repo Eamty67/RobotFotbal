@@ -171,7 +171,7 @@ export default function App() {
     setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
       const requestBody={
-        model:'gemini-3.5-flash-lite',
+        model:'gemini-2.5-flash-lite',
         input:question,
         system_instruction:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
         tools:[{type:'google_search'}],
@@ -188,22 +188,6 @@ export default function App() {
         body:JSON.stringify(requestBody)
       });
       let data=await response.json();
-      // Dacă Google Search este blocat de cota proiectului, Prințesa reîncearcă fără instrumentul Search.
-      if(!response.ok && response.status===429 && /quota|resource_exhausted|rate.?limit/i.test(String(data.error?.message||data.error?.status||''))){
-        const fallbackBody={...requestBody};
-        delete fallbackBody.tools;
-        delete fallbackBody.previous_interaction_id;
-        fallbackBody.input='Google Search nu este disponibil în această cerere. Răspunde fără să pretinzi că ai verificat informații live. Întrebarea utilizatorului: '+question;
-        response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
-          method:'POST',
-          headers:{
-            'Content-Type':'application/json',
-            'x-goog-api-key':geminiKey.trim()
-          },
-          body:JSON.stringify(fallbackBody)
-        });
-        data=await response.json();
-      }
       if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
       const stepTexts=(data.steps||[])
         .filter(step=>step.type==='model_output')
@@ -260,20 +244,23 @@ export default function App() {
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
-          model:'gemini-3.5-flash-lite',
-          input:'Răspunde exact: Conexiunea Gemini funcționează.',
-          system_instruction:'Răspunde în limba română, foarte scurt.',
-          generation_config:{max_output_tokens:80}
+          model:'gemini-2.5-flash-lite',
+          input:'Folosește Google Search chiar acum pentru a verifica data curentă în România. Spune data găsită și confirmă că ai verificat online.',
+          system_instruction:'Răspunde în limba română, foarte scurt. Pentru acest test trebuie să execuți efectiv Google Search, nu răspunde din memorie.',
+          tools:[{type:'google_search'}],
+          generation_config:{max_output_tokens:100}
         })
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
+      const searchWasUsed=(data.steps||[]).some(step=>step.type==='google_search_call');
+      if(!searchWasUsed)throw new Error('Cheia Gemini este validă, dar Google Search nu a fost executat. Verifică accesul la Grounding cu Google Search pentru proiect.');
       const answer=String(data.output_text||(data.steps||[])
         .filter(step=>step.type==='model_output')
         .flatMap(step=>Array.isArray(step.content)?step.content:[])
         .filter(part=>part.type==='text'&&part.text)
         .map(part=>part.text).join('')||'').trim();
-      if(!answer)throw new Error('Google nu a returnat un răspuns text. Răspuns API: '+JSON.stringify(data).slice(0,500));
+      if(!answer)throw new Error('Google Search a fost executat, dar Gemini nu a returnat un răspuns text.');
       await AsyncStorage.setItem('aihub.gemini.key.v1',key);
       setGeminiKey(key);setGeminiDraft(key);
       setGeminiTestStatus('CONEXIUNE REUȘITĂ: '+answer);
