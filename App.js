@@ -168,7 +168,7 @@ export default function App() {
     Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
   };
   const savePerplexityKey = async () => {
-    const value=perplexityDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['\\\"]|['\\\"]$/g,'').trim();
+    const value=perplexityDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
     if(!value){await AsyncStorage.removeItem('aihub.perplexity.key.v1');setPerplexityKey('');setMateiStatus('Cheia Perplexity a fost ștearsă.');return;}
     await AsyncStorage.setItem('aihub.perplexity.key.v1',value);setPerplexityKey(value);setMateiStatus('Cheia Perplexity salvată local. Poți testa conexiunea.');
     Alert.alert('Salvat','Cheia Perplexity a fost salvată local pe acest telefon.');
@@ -184,7 +184,7 @@ export default function App() {
       const requestBody={
         model:'perplexity/sonar',
         input:question,
-        instructions:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul Google Search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
+        instructions:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul web_search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
         tools:[{type:'web_search'}],
         max_output_tokens:600
       };
@@ -195,7 +195,7 @@ export default function App() {
         body:JSON.stringify(requestBody)
       });
       let data=await response.json();
-      if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
+      if(!response.ok)throw new Error(data.error?.message||('Eroare Perplexity HTTP '+response.status));
       const outputTexts=(data.output||[]).filter(item=>item.type==='message').flatMap(item=>Array.isArray(item.content)?item.content:[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text);
       const answer=String(data.output_text||outputTexts.join('')||'').trim();
       if(!answer)throw new Error('Perplexity nu a returnat un răspuns text. Verifică accesul și creditele API.');
@@ -237,7 +237,7 @@ export default function App() {
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
   };
   const testPerplexity = async () => {
-    const key=(perplexityDraft||perplexityKey).trim().replace(/^Bearer\\s+/i,'').replace(/^['\\\"]|['\\\"]$/g,'').trim();
+    const key=(perplexityDraft||perplexityKey).trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
     if(!key){setPerplexityTestStatus('Introdu cheia Perplexity înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Perplexity în câmp.');return;}
     setPerplexityTestBusy(true);setPerplexityTestStatus('Se verifică API-ul și căutarea pe internet…');
     try{
