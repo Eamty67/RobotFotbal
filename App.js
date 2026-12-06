@@ -180,7 +180,7 @@ export default function App() {
     setPrințesaMessages(old=>[...old,{role:'user',text:question}]);
     try{
       const history=[...princessHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-20);
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},
         body:JSON.stringify({
@@ -235,7 +235,7 @@ export default function App() {
     if(!key){setGeminiTestStatus('Introdu cheia Gemini în câmp înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Gemini, apoi apasă Testează Gemini.');return;}
     setGeminiTestBusy(true);setGeminiTestStatus('Se verifică cheia și conexiunea Gemini…');
     try{
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
+      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
