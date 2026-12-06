@@ -28,13 +28,13 @@ const dateText = value => {
 };
 const clean = v => String(v ?? '').trim();
 const unique = xs => [...new Map(xs.map(x => [String(x.fixtureId || [x.date,x.home,x.away].join('|')),x])).values()];
-const normalizeTeam = v => clean(v).normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const normalizeTeam = v => clean(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const enrichOddsProbabilities = rows => {
   const groups = new Map();
   rows.forEach((row,index) => {
     const market = clean(row.market).toLowerCase();
     const selection = clean(row.selection).toLowerCase();
-    const line = (market+' '+selection).match(/(?:over|under|o\\s*\\/\\s*u|\\b[ou])\\s*([0-9]+(?:[.,][0-9]+)?)/i)?.[1] || '';
+    const line = (market+' '+selection).match(/([0-9]+(?:[.,][0-9]+)?)/)?.[1] || '';
     const key = [row.source||'',row.book||'',market,line].join('|');
     if(!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(index);
@@ -375,7 +375,7 @@ export default function App() {
 
   const lookupManualMatch = async () => {
     const home=clean(manualHome), away=clean(manualAway), date=clean(manualDate);
-    if(!home || !away || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){
+    if(!home || !away || !/^\d{4}-\d{2}-\d{2}$/.test(date)){
       setManualStatus('Completează echipa gazdă, echipa oaspete și data în format AAAA-LL-ZZ.');
       return;
     }
