@@ -87,6 +87,10 @@ export default function App() {
   const [apiKey,setApiKey] = useState('');
   const [keyDraft,setKeyDraft] = useState('');
   const [apiStatus,setApiStatus] = useState('Cheia API nu este configurată');
+  const [rundownKey,setRundownKey] = useState('');
+  const [rundownDraft,setRundownDraft] = useState('');
+  const [rundownBusy,setRundownBusy] = useState(false);
+  const [rundownStatus,setRundownStatus] = useState('Cheia TheRundown nu este configurată.');
   const [busy,setBusy] = useState(false);
   const [refreshing,setRefreshing] = useState(false);
   const [selected,setSelected] = useState(null);
@@ -159,8 +163,8 @@ export default function App() {
     let alive = true;
     (async () => {
       try {
-        const [key,savedTickets,savedHistory,savedGeminiKey,savedGroqKey] = await Promise.all([
-          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1'),AsyncStorage.getItem('aihub.groq.key.v1')
+        const [key,savedTickets,savedHistory,savedGeminiKey,savedGroqKey,savedRundownKey] = await Promise.all([
+          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1'),AsyncStorage.getItem('aihub.groq.key.v1'),AsyncStorage.getItem('aihub.therundown.key.v1')
         ]);
         if (!alive) return;
         if (key) { setApiKey(key); setKeyDraft(key); setApiStatus('Cheie salvată pe acest telefon'); }
@@ -168,6 +172,7 @@ export default function App() {
         if (savedHistory) setHistory(JSON.parse(savedHistory));
         if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);}
         if (savedGroqKey) {setGroqKey(savedGroqKey);setGroqDraft(savedGroqKey);setMateiStatus('Groq este configurat. Activează conversația vocală.');}
+        if (savedRundownKey) {setRundownKey(savedRundownKey);setRundownDraft(savedRundownKey);setRundownStatus('Cheia TheRundown este salvată local.');}
       } catch (_) {}
       if (alive) loadFeed();
     })();
@@ -192,6 +197,33 @@ export default function App() {
     await AsyncStorage.setItem(KEY_STORE,value);
     setApiKey(value); setApiStatus('Cheie salvată local. Apasă „Testează API”.');
     Alert.alert('Salvat','Cheia este stocată local pe acest telefon și va fi folosită de aplicație.');
+  };
+
+  const saveRundownKey = async () => {
+    const value=rundownDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
+    if(!value){
+      await AsyncStorage.removeItem('aihub.therundown.key.v1');
+      setRundownKey('');setRundownStatus('Cheia TheRundown a fost ștearsă de pe acest telefon.');
+      return;
+    }
+    await AsyncStorage.setItem('aihub.therundown.key.v1',value);
+    setRundownKey(value);setRundownStatus('Cheia TheRundown este salvată local. Testează conexiunea.');
+    Alert.alert('Salvat','Cheia TheRundown este stocată numai pe acest telefon.');
+  };
+  const testRundown = async () => {
+    const key=(rundownDraft||rundownKey).trim();
+    if(!key){setRundownStatus('Introdu cheia TheRundown înainte de test.');return;}
+    setRundownBusy(true);setRundownStatus('Se verifică autentificarea TheRundown…');
+    try{
+      const response=await fetch('https://therundown.io/api/v2/sports/dates?'+new URLSearchParams({sport_ids:'11,12,13,14,15,16,33',format:'epoch',exclude_canceled:'true'}),{headers:{'X-TheRundown-Key':key}});
+      const data=await response.json();
+      if(!response.ok) throw new Error('HTTP '+response.status+' '+JSON.stringify(data).slice(0,250));
+      await AsyncStorage.setItem('aihub.therundown.key.v1',key);
+      setRundownKey(key);setRundownDraft(key);
+      const sports=Object.keys(data||{}).length;
+      setRundownStatus('Conectat la TheRundown. Calendar primit pentru '+sports+' competiții. Cotele disponibile depind de plan și de meci.');
+    }catch(error){setRundownStatus('Test TheRundown eșuat: '+String(error.message||error));}
+    finally{setRundownBusy(false);}
   };
 
   const saveGeminiKey = async () => {
@@ -337,6 +369,67 @@ export default function App() {
     finally { setBusy(false); }
   };
 
+  const fetchRundownOdds = async match => {
+    if(!rundownKey) return [];
+    const sports=[11,12,13,14,15,16,33];
+    const headers={'X-TheRundown-Key':rundownKey};
+    const norm=normalizeTeam;
+    const all=[];
+    const wantedHome=norm(match.home),wantedAway=norm(match.away);
+    const league=clean(match.competition).toLowerCase();
+    const preferred=league.includes('premier')?[11]:league.includes('ligue 1')?[12]:
+      league.includes('bundesliga')?[13]:league.includes('la liga')?[14]:
+      league.includes('serie a')?[15]:league.includes('champions')?[16]:
+      league.includes('europa')?[33]:sports;
+    for(const sportId of preferred){
+      let marketIds=[];
+      try{
+        const catalogResponse=await fetch('https://therundown.io/api/v2/sports/'+sportId+'/markets/'+encodeURIComponent(match.date)+'?include_counts=1',{headers});
+        if(!catalogResponse.ok) continue;
+        const catalog=await catalogResponse.json();
+        const definitions=Array.isArray(catalog)?catalog:(catalog.markets||catalog.response||[]);
+        marketIds=definitions.map(item=>String(item.id||item.market_id||'')).filter(Boolean);
+      }catch(_){continue;}
+      if(!marketIds.length) marketIds=['1','3'];
+      const chunks=[];
+      for(let i=0;i<marketIds.length;i+=30) chunks.push(marketIds.slice(i,i+30));
+      let foundEventId=null;
+      for(const chunk of chunks){
+        const params=new URLSearchParams({market_ids:chunk.join(','),affiliate_ids:'19,22,23',main_line:'true',hide_closed:'true'});
+        const response=await fetch('https://therundown.io/api/v2/sports/'+sportId+'/events/'+encodeURIComponent(match.date)+'?'+params,{headers});
+        if(!response.ok) continue;
+        const payload=await response.json();
+        for(const event of payload.events||[]){
+          const teams=event.teams||[];
+          let home=teams.find(t=>t.is_away===false),away=teams.find(t=>t.is_away===true);
+          if(!home||!away){home=teams[1];away=teams[0];}
+          if(!home||!away) continue;
+          if(norm(home.name)===wantedHome && norm(away.name)===wantedAway){
+            foundEventId=String(event.event_id||'');
+            for(const market of event.markets||[]){
+              const marketName=market.name||'Piață';
+              for(const participant of market.participants||[]){
+                const participantName=(participant.name||participant.participant_name||'').trim();
+                for(const line of participant.lines||[{}]){
+                  for(const [book,priceObj] of Object.entries(line.prices||{})){
+                    const american=Number(priceObj?.price);
+                    if(!Number.isFinite(american)||american===0) continue;
+                    const decimal=american>0?1+american/100:1+100/Math.abs(american);
+                    if(decimal<=1||decimal>100) continue;
+                    const rawSelection=participantName+(line.value!=null?' '+line.value:'');
+                    all.push({book:'TheRundown '+book,market:marketName,selection:rawSelection,odd:Number(decimal.toFixed(3)),source:'TheRundown'});
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if(foundEventId) break;
+    }
+    return all;
+  };
+
   const loadOdds = async match => {
     setSelected(match); setOdds([]); setOddsStatus('Se caută cotele reale disponibile în feed…');
     const id=++requestId.current;
@@ -349,6 +442,15 @@ export default function App() {
       odd:Number(o.odds),source:o.source||'TheRundown'})).filter(o=>Number.isFinite(o.odd)&&o.odd>1);
     let rows=[...feedRows];
     let apiNote='';
+    if(rundownKey){
+      try{
+        const rundownRows=await fetchRundownOdds(match);
+        rows.push(...rundownRows);
+        apiNote+=' TheRundown: '+rundownRows.length+' cote/variante preluate.';
+      }catch(error){apiNote+=' TheRundown: '+String(error.message||error);}
+    } else {
+      apiNote+=' TheRundown nu este configurat în Setări.';
+    }
     if(apiKey && match.fixtureId){
       try{
         const r=await fetch('https://v3.football.api-sports.io/odds?fixture='+encodeURIComponent(match.fixtureId),{headers:{'x-apisports-key':apiKey}});
@@ -567,7 +669,16 @@ export default function App() {
           <Text style={s.muted}>{geminiTestStatus}</Text>
           <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
         </Panel>
-        <Panel><Tag color={C.purple}>THE RUNDOWN</Tag><Text style={s.body}>Conectorul TheRundown nu este activat în această versiune. Nu afișăm date ca și cum ar fi conectate.</Text></Panel>
+        <Panel>
+          <Tag color={rundownKey?C.green:C.purple}>THE RUNDOWN V2 · COTE ȘI PIEȚE</Tag>
+          <Text style={s.body}>Introdu cheia TheRundown V2. Aplicația o salvează local pe telefon și o folosește la căutarea cotelor pentru meciul selectat sau introdus manual. Nu o publica în GitHub și nu o trimite în conversație.</Text>
+          <TextInput value={rundownDraft} onChangeText={setRundownDraft} placeholder="TheRundown API key" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
+          <View style={s.row}><Button title="Salvează TheRundown" onPress={saveRundownKey}/><Button title={rundownBusy?'Se testează…':'Testează conexiunea'} kind="secondary" onPress={testRundown} disabled={rundownBusy}/></View>
+          <Text style={s.muted}>{rundownStatus}</Text>
+          <Text style={s.muted}>{rundownKey?'Cheia TheRundown este configurată local.':'Cheia TheRundown nu este configurată.'}</Text>
+          <Button title="Șterge cheia TheRundown" kind="ghost" onPress={()=>{setRundownDraft('');saveRundownKey();}}/>
+          <Text style={s.muted}>Piețele și casele afișate depind de acoperirea și limitele planului TheRundown. Aplicația nu inventează cote lipsă.</Text>
+        </Panel>
         <Panel><Tag color={C.blue}>DATE PUBLICE</Tag><Text style={s.body}>Meciurile din feed-ul public sunt orientative și pot avea întârzieri. Pentru cote live este necesar un furnizor API cu plan și endpoint-uri care permit accesul.</Text><Text style={s.muted}>Stocarea cheii pe dispozitiv este locală; nu este un seif hardware și nu trebuie partajată.</Text></Panel>
       </>}
       <View style={{height:24}}/>
