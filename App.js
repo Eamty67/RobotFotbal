@@ -380,6 +380,14 @@ export default function App() {
       {tab==='matei'&&<>
         <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GROQ</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație vocală în română, cu răspunsuri Groq și căutare web la întrebările actuale. Activează microfonul o singură dată; Prințesa ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
         <Panel>
+          <Tag color={C.green}>CONECTARE GROQ · CHEIE API</Tag>
+          <Text style={s.body}>Introdu aici cheia Groq (începe cu gsk_). Se salvează numai pe acest telefon.</Text>
+          <TextInput value={groqDraft} onChangeText={setGroqDraft} placeholder="Introdu cheia Groq API (gsk_...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
+          <View style={s.row}><Button title="Salvează cheia Groq" onPress={saveGroqKey}/><Button title={groqTestBusy?"Se testează…":"Testează Groq"} kind="secondary" onPress={testGroq} disabled={groqTestBusy||mateiBusy}/></View>
+          <Text style={s.muted}>{groqTestStatus}</Text>
+          <Text style={s.muted}>{groqKey?"Cheia Groq este salvată local.":"Cheia Groq nu este configurată."}</Text>
+        </Panel>
+        <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
             <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
             <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'PRINȚESA ESTE ACTIVĂ'):'PRINȚESA ESTE OPRITĂ'}</Text>
