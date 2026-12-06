@@ -305,25 +305,37 @@ export default function App() {
   };
 
   const loadOdds = async match => {
-    setSelected(match); setOdds([]); setOddsStatus('Se caută cotele reale disponibile…');
-    if (!apiKey || !match.fixtureId) {
-      setOddsStatus(!apiKey ? 'Pentru cote live configurează cheia API-Football în Setări.' : 'Acest meci nu are ID API-Football în feed-ul public. Nu afișăm cote inventate.');
-      setTab('analysis'); return;
-    }
+    setSelected(match); setOdds([]); setOddsStatus('Se caută cotele reale disponibile în feed…');
     const id=++requestId.current;
-    try {
-      const r=await fetch('https://v3.football.api-sports.io/odds?fixture='+encodeURIComponent(match.fixtureId),{headers:{'x-apisports-key':apiKey}});
-      const j=await r.json();
-      if (!r.ok || (j.errors && Object.keys(j.errors).length)) throw new Error(JSON.stringify(j.errors));
-      if (id!==requestId.current) return;
-      const rows=[];
-      (j.response||[]).forEach(item=>(item.bookmakers||[]).forEach(book=>(book.bets||[]).forEach(bet=>(bet.values||[]).forEach(v=>{
-        const price=Number(v.odd);
-        rows.push({book:book.name,market:bet.name,selection:v.value,odd:Number.isFinite(price)?price:null});
-      }))));
-      setOdds(rows);
-      setOddsStatus(rows.length ? 'Cote preluate din API-Football. Sunt afișate numai valorile primite.' : 'API-Football nu a returnat cote pentru acest meci.');
-    } catch(e) { if(id===requestId.current) setOddsStatus('Nu s-au putut prelua cotele: '+e.message); }
+    const norm=v=>String(v||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const feedRows=(Array.isArray(feed?.odds)?feed.odds:[]).filter(o=>{
+      if(match.eventId && o.eventId) return String(o.eventId)===String(match.eventId);
+      return String(o.date||'').slice(0,10)===String(match.date||'').slice(0,10) &&
+        norm(o.home)===norm(match.home) && norm(o.away)===norm(match.away);
+    }).map(o=>({book:o.bookmaker||o.affiliate||'TheRundown',market:o.market||'Piață',selection:o.selection||'—',
+      odd:Number(o.odds),source:o.source||'TheRundown'})).filter(o=>Number.isFinite(o.odd)&&o.odd>1);
+    let rows=[...feedRows];
+    let apiNote='';
+    if(apiKey && match.fixtureId){
+      try{
+        const r=await fetch('https://v3.football.api-sports.io/odds?fixture='+encodeURIComponent(match.fixtureId),{headers:{'x-apisports-key':apiKey}});
+        const j=await r.json();
+        if(!r.ok || (j.errors && Object.keys(j.errors).length)) throw new Error(JSON.stringify(j.errors));
+        (j.response||[]).forEach(item=>(item.bookmakers||[]).forEach(book=>(book.bets||[]).forEach(bet=>(bet.values||[]).forEach(v=>{
+          const price=Number(v.odd);
+          if(Number.isFinite(price)&&price>1) rows.push({book:book.name,market:bet.name,selection:v.value,odd:price,source:'API-Football'});
+        }))));
+      }catch(e){apiNote=' API-Football: '+e.message;}
+    }
+    if(id!==requestId.current) return;
+    const uniqueRows=[...new Map(rows.map(o=>[[(o.source||''),(o.book||''),(o.market||''),(o.selection||''),o.odd].join('|'),o])).values()];
+    setOdds(uniqueRows);
+    if(uniqueRows.length){
+      const intervalCount=uniqueRows.filter(o=>/range|interval|goluri între|total goals range/i.test(String(o.market)+' '+String(o.selection))).length;
+      setOddsStatus('Cote reale preluate: '+uniqueRows.length+'. Surse: '+[...new Set(uniqueRows.map(o=>o.source))].join(', ')+'.'+(intervalCount?' Intervalele de goluri găsite: '+intervalCount+'.':'')+apiNote);
+    }else{
+      setOddsStatus('Nu există cote publicate pentru acest meci în feed-ul disponibil.'+(match.eventId?' Evenimentul TheRundown a fost identificat, dar nu are prețuri returnate.':'')+(!apiKey?' Pentru API-Football este necesară cheia proprie, dar feed-ul TheRundown a fost verificat.':'')+apiNote);
+    }
     setTab('analysis');
   };
 
