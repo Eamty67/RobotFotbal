@@ -707,17 +707,42 @@ export default function App() {
         <Button title="Oprește vocea Prințesei" kind="secondary" onPress={interruptMateiSpeech}/>
       </>}
       {tab==='tickets'&&<>
-        <Heading>Bilete generate și verificare <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
+        <Heading>Verificare bilete</Heading>
         <Panel>
-          <Text style={s.body}>Verifică automat biletele salvate cu rezultatele oficiale disponibile prin API-Football. Statuturile se actualizează pentru fiecare selecție: verde, roșu sau în așteptare.</Text>
+          <Tag color={feed?.ticket?.status==='candidate'?C.green:C.yellow}>BILET GENERAT AUTOMAT</Tag>
+          <Text style={s.body}>{feed?.ticket?.status==='candidate'?'Biletul automat curent este disponibil.':'Momentan nu sunt suficiente selecții verificate pentru a genera un bilet automat.'}</Text>
+          <Text style={s.muted}>Creat: {feed?.ticket?.createdAt?new Date(feed.ticket.createdAt).toLocaleString('ro-RO'):'—'} · Selecții: {(feed?.ticket?.selections||[]).length} · Țintă: {feed?.ticket?.requiredSelections||'12-15'}</Text>
+          <View style={s.stats}>
+            <Panel style={s.stat}><Text style={[s.statValue,{color:C.green}]}>{(feed?.learning?.settledSelections||[]).filter(x=>x.won===true).length}</Text><Text style={s.muted}>Verzi</Text></Panel>
+            <Panel style={s.stat}><Text style={[s.statValue,{color:C.red}]}>{(feed?.learning?.settledSelections||[]).filter(x=>x.won===false).length}</Text><Text style={s.muted}>Roșii</Text></Panel>
+            <Panel style={s.stat}><Text style={[s.statValue,{color:C.yellow}]}>{(feed?.ticket?.selections||[]).length}</Text><Text style={s.muted}>În așteptare</Text></Panel>
+          </View>
+          {(feed?.ticket?.selections||[]).map((p,i)=><View key={'current'+i} style={s.oddRow}>
+            <View style={{flex:1}}><Text style={s.body}>{p.home} – {p.away}</Text><Text style={s.muted}>{p.market} · {p.selection} · cotă {p.odds??'—'}</Text></View>
+            <Tag color={C.yellow}>ÎN AȘTEPTARE</Tag>
+          </View>)}
+          {!(feed?.ticket?.selections||[]).length&&<Text style={s.muted}>Biletul automat nu are momentan selecții eligibile. Sistemul nu completează artificial biletele.</Text>}
+          <View style={s.separator}/>
+          <Text style={s.sectionLabel}>ULTIMELE REZULTATE VERIFICATE ALE BILETULUI</Text>
+          {(feed?.learning?.settledSelections||[]).map((p,i)=><View key={'settled'+i} style={s.oddRow}>
+            <View style={{flex:1}}><Text style={s.body}>{p.match}</Text><Text style={s.muted}>{p.market}</Text></View>
+            <Tag color={p.won?C.green:C.red}>{p.won?'VERDE · CÂȘTIGAT':'ROȘU · PIERDUT'}</Tag>
+          </View>)}
+          {!(feed?.learning?.settledSelections||[]).length&&<Text style={s.muted}>Nu există încă rezultate închise în ultima actualizare a motorului.</Text>}
+          <Button title={busy?'Se actualizează…':'ACTUALIZEAZĂ BILETELE ȘI REZULTATELE'} onPress={loadFeed} disabled={busy}/>
+          <Text style={s.muted}>Statutul biletului automat se actualizează odată cu rularea motorului zilnic și preluarea rezultatelor finale. Apasă actualizare pentru a încărca cea mai recentă versiune a feed-ului.</Text>
+        </Panel>
+        <Heading>Selecții manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
+        <Panel>
+          <Text style={s.body}>Verifică automat selecțiile salvate manual cu rezultatele disponibile prin API-Football.</Text>
           <View style={s.stats}>
             <Panel style={s.stat}><Text style={[s.statValue,{color:C.green}]}>{tickets.filter(x=>x.status==='won').length}</Text><Text style={s.muted}>Verzi</Text></Panel>
             <Panel style={s.stat}><Text style={[s.statValue,{color:C.red}]}>{tickets.filter(x=>x.status==='lost').length}</Text><Text style={s.muted}>Roșii</Text></Panel>
             <Panel style={s.stat}><Text style={[s.statValue,{color:C.yellow}]}>{tickets.filter(x=>!x.status||x.status==='pending').length}</Text><Text style={s.muted}>În așteptare</Text></Panel>
           </View>
-          <Button title={ticketVerifyBusy?'Se verifică rezultatele…':'VERIFICĂ BILETELE GENERATE'} onPress={verifyTickets} disabled={ticketVerifyBusy}/>
+          <Button title={ticketVerifyBusy?'Se verifică rezultatele…':'VERIFICĂ SELECȚIILE SALVATE'} onPress={verifyTickets} disabled={ticketVerifyBusy}/>
           <Text style={s.muted}>{ticketVerifyStatus}</Text>
-          <Text style={s.muted}>Pentru verificarea automată este necesară cheia API-Football. Selecțiile vechi fără data/ID-ul meciului și piețele care nu pot fi calculate sigur rămân în așteptare.</Text>
+          <Text style={s.muted}>Pentru verificarea selecțiilor manuale este necesară cheia API-Football. Selecțiile vechi fără data/ID-ul meciului și piețele care nu pot fi calculate sigur rămân în așteptare.</Text>
         </Panel>
         <Heading>Selecții salvate ({tickets.length})</Heading>
         {tickets.map((x)=><Panel key={x.id}>
