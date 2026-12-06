@@ -289,19 +289,32 @@ def main():
       k=(p.get("date"),p.get("home","").casefold(),p.get("away","").casefold())
       r=results_map.get(k)
       if r and r.get("homeGoals") is not None and r.get("awayGoals") is not None:
-        # Market outcome mapping is deliberately limited to exact, safely interpretable markets.
-        market=(p.get("market") or "").lower(); selection=(p.get("selection") or "").lower()
-        hg=int(r["homeGoals"]); ag=int(r["awayGoals"])
+        # Settle only markets whose outcome can be derived safely from final scores.
+        market=(p.get("market") or "").lower(); selection=(p.get("selection") or "").lower().strip()
+        hg=int(r["homeGoals"]); ag=int(r["awayGoals"]); total=hg+ag
+        home_name=(p.get("home") or "").casefold().strip()
+        away_name=(p.get("away") or "").casefold().strip()
         outcome=None
-        if "moneyline" in market or market in ("1x2","match winner"):
-          outcome=("home" in selection and hg>ag) or ("away" in selection and ag>hg) or ("draw" in selection and hg==ag)
-        elif "total" in market and ("over" in selection or "under" in selection):
-          total=hg+ag
-          try:
-            line=float(''.join(ch for ch in selection if ch.isdigit() or ch=='.'))
-            outcome= total>line if "over" in selection else total<line
-          except Exception: pass
-        if outcome is not None: settled.append({"match":p.get("home")+" - "+p.get("away"),"market":p.get("market"),"won":bool(outcome)})
+        if "moneyline" in market or market in ("1x2","match winner","match result"):
+          if "draw" in selection or selection in ("x","egal"): outcome=(hg==ag)
+          elif "home" in selection or selection==home_name: outcome=(hg>ag)
+          elif "away" in selection or selection==away_name: outcome=(ag>hg)
+        elif "double chance" in market:
+          if "1x" in selection: outcome=(hg>=ag)
+          elif "x2" in selection: outcome=(ag>=hg)
+          elif "12" in selection: outcome=(hg!=ag)
+        elif ("total" in market or "over" in selection or "under" in selection) and ("over" in selection or "under" in selection):
+          import re
+          match_line=re.search(r"(?:over|under)\\s*([0-9]+(?:[.,][0-9]+)?)",selection)
+          if match_line:
+            line=float(match_line.group(1).replace(",","."))
+            if total==line: outcome=None
+            else: outcome=total>line if "over" in selection else total<line
+        elif "both teams" in market or "btts" in market or "both teams" in selection:
+          if selection in ("yes","da"): outcome=(hg>0 and ag>0)
+          elif selection in ("no","nu"): outcome=not (hg>0 and ag>0)
+        if outcome is not None:
+          settled.append({"match":p.get("home")+" - "+p.get("away"),"market":p.get("market"),"selection":p.get("selection"),"won":bool(outcome),"score":f"{hg}-{ag}"})
     history=old.get("history",[])+([{"date":TODAY.isoformat(),"settled":settled}] if settled else [])
     history=history[-365:]
     payload={"generatedAt":datetime.now(timezone.utc).isoformat(),"window":{"from":TODAY.isoformat(),"to":END.isoformat()},
