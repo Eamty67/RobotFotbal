@@ -39,6 +39,28 @@ const settleScore = (market,selection,hg,ag,home,away) => {
 };
 const unique = xs => [...new Map(xs.map(x => [String(x.fixtureId || [x.date,x.home,x.away].join('|')),x])).values()];
 
+const GEMINI_MODELS = ['gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
+async function requestGemini(apiKey, payload) {
+  const failures = [];
+  for (const model of GEMINI_MODELS) {
+    try {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json','x-goog-api-key':apiKey},
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) return {data, model};
+      const message = data.error?.message || ('HTTP '+response.status);
+      failures.push(model+': '+response.status+' '+message);
+      if (![404,429,503].includes(response.status)) throw new Error(model+': '+message);
+    } catch (error) {
+      if (error?.message && !failures.some(x => x.endsWith(error.message))) failures.push(model+': '+error.message);
+    }
+  }
+  throw new Error('Google a refuzat cererea pe ambele modele încercate. '+failures.join(' | '));
+}
+
 function Button({title,onPress,kind='primary',small=false,disabled=false}) {
   return <TouchableOpacity disabled={disabled} onPress={onPress} activeOpacity={0.8}
     style={[s.button,kind==='secondary'&&s.buttonSecondary,kind==='ghost'&&s.buttonGhost,small&&s.buttonSmall,disabled&&{opacity:0.45}]}>
@@ -182,17 +204,11 @@ export default function App() {
       const todayFixtures=fixtures.filter(x=>x.date===today).map(x=>({ora:x.time||'TBA',competitie:x.competition||'Nespecificată',gazde:x.home||'',oaspeti:x.away||'',sursa:x.source||'necunoscută'}));
       const appContext='\n\nCONTEXT DIN APLICAȚIA AI HUB: Data locală: '+today+'. Meciuri programate azi în feed-ul aplicației: '+(todayFixtures.length?JSON.stringify(todayFixtures):'Nu există meciuri disponibile în feed pentru această dată.')+'. Feed actualizat: '+(feed?.generatedAt||'dată necunoscută')+'. Pentru întrebări despre meciurile de azi, folosește această listă și nu inventa meciuri sau ore.';
       const history=[...princessHistoryRef.current,{role:'user',parts:[{text:question+appContext}]}].slice(-20);
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},
-        body:JSON.stringify({
-          system_instruction:{parts:[{text:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Nu pretinde că ai acces la internet sau la informații live dacă acestea nu sunt furnizate în context. Pentru întrebări despre meciurile de azi, folosește lista de meciuri transmisă din feed-ul AI HUB; dacă lista este goală, spune că feed-ul nu conține momentan meciuri pentru azi și nu inventa partide sau ore. Pentru vreme, știri, prețuri și alte informații actuale pe care nu le poți verifica din context, explică pe scurt că nu ai verificare live.'}]},
-          contents:history,
-          generationConfig:{temperature:0.65,maxOutputTokens:700}
-        })
+      const {data}=await requestGemini(geminiKey.trim(),{
+        system_instruction:{parts:[{text:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Nu pretinde că ai acces la internet sau la informații live dacă acestea nu sunt furnizate în context. Pentru întrebări despre meciurile de azi, folosește lista de meciuri transmisă din feed-ul AI HUB; dacă lista este goală, spune că feed-ul nu conține momentan meciuri pentru azi și nu inventa partide sau ore. Pentru vreme, știri, prețuri și alte informații actuale pe care nu le poți verifica din context, explică pe scurt că nu ai verificare live.'}]}},
+        contents:history,
+        generationConfig:{temperature:0.65,maxOutputTokens:700}
       });
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
       const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('').trim();
       if(!answer)throw new Error('Gemini nu a returnat un răspuns text.');
       princessHistoryRef.current=[...history,{role:'model',parts:[{text:answer}]}].slice(-20);
@@ -241,22 +257,16 @@ export default function App() {
     if(!key){setGeminiTestStatus('Introdu cheia Gemini în câmp înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Gemini, apoi apasă Testează Gemini.');return;}
     setGeminiTestBusy(true);setGeminiTestStatus('Se verifică cheia și conexiunea Gemini…');
     try{
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','x-goog-api-key':key},
-        body:JSON.stringify({
-          contents:[{role:'user',parts:[{text:'Răspunde exact: Conexiunea Gemini funcționează.'}]}],
-          generationConfig:{maxOutputTokens:80}
-        })
+      const {data,model}=await requestGemini(key,{
+        contents:[{role:'user',parts:[{text:'Răspunde exact: Conexiunea Gemini funcționează.'}]}],
+        generationConfig:{maxOutputTokens:80}
       });
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
       const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('').trim();
       if(!answer)throw new Error('Google nu a returnat un răspuns text. Răspuns API: '+JSON.stringify(data).slice(0,500));
       await AsyncStorage.setItem('aihub.gemini.key.v1',key);
       setGeminiKey(key);setGeminiDraft(key);
-      setGeminiTestStatus('CONEXIUNE REUȘITĂ: '+answer);
-      setPrințesaStatus('Cheia Gemini este validă. Poți activa conversația vocală.');
+      setGeminiTestStatus('CONEXIUNE REUȘITĂ ('+model+'): '+answer);
+      setPrințesaStatus('Cheia Gemini este validă ('+model+'). Poți activa conversația vocală.');
       Alert.alert('Gemini conectat','Cheia este validă. Prințesa poate comunica.');
     }catch(e){
       const message=String(e.message||e);
