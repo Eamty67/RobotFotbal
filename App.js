@@ -180,7 +180,7 @@ export default function App() {
     mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Prințesa caută și pregătește răspunsul…');
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     try{
-      const systemMessage={role:'system',content:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul conversației din mesajele anterioare. Răspunde direct, cald, clar și concis, potrivit pentru a fi rostit cu voce tare. Pentru informații actuale, știri, scoruri, vreme, prețuri, program sau orice fapt care se poate schimba, folosește instrumentul browser_search înainte de răspuns. Nu inventa căutări, surse sau date. Dacă nu poți verifica online, spune clar acest lucru. Nu citi cu voce tare adrese web sau marcaje tehnice de citare.'};
+      const systemMessage={role:'system',content:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
       const recentHistory=mateiHistoryRef.current.slice(-12);
       const messages=[systemMessage,...recentHistory,{role:'user',content:question}];
       const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{
@@ -194,7 +194,7 @@ export default function App() {
       if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
       mateiHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
       setMateiStatus('Răspuns primit de la Groq. Îți răspund vocal…');
-      const spokenAnswer=answer.replace(/\[[0-9]+\]/g,'').replace(/https?:\/\/\S+/g,'').replace(/\*\*/g,'').trim();
+      const spokenAnswer=answer.replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/\[[0-9]+\]/g,' ').replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/gm,' ').replace(/^\s{0,3}#{1,6}\s*/gm,'').replace(/^\s*[-*+]\s+/gm,'').replace(/^\s*\d+[.)]\s+/gm,'').replace(/\|/g,', ').replace(/[>*_`~]/g,'').replace(/\s*[-–—]{2,}\s*/g,' ').replace(/\s{2,}/g,' ').replace(/\s+([,.;:!?])/g,'$1').trim();
       Speech.stop();
       const speechRun=++mateiSpeechRunRef.current;let speechFinished=false;
       const finishMateiSpeech=()=>{if(speechFinished||speechRun!==mateiSpeechRunRef.current)return;speechFinished=true;mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);}else setMateiStatus('Răspuns terminat.');};
