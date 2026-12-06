@@ -178,7 +178,7 @@ export default function App() {
         generation_config:{max_output_tokens:700}
       };
       if(mateiInteractionIdRef.current) requestBody.previous_interaction_id=mateiInteractionIdRef.current;
-      const response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+      let response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
         method:'POST',
         headers:{
           'Content-Type':'application/json',
@@ -187,7 +187,23 @@ export default function App() {
         },
         body:JSON.stringify(requestBody)
       });
-      const data=await response.json();
+      let data=await response.json();
+      // Dacă Google Search este blocat de cota proiectului, Prințesa reîncearcă fără instrumentul Search.
+      if(!response.ok && response.status===429 && /quota|resource_exhausted|rate.?limit/i.test(String(data.error?.message||data.error?.status||''))){
+        const fallbackBody={...requestBody};
+        delete fallbackBody.tools;
+        delete fallbackBody.previous_interaction_id;
+        fallbackBody.input='Google Search nu este disponibil în această cerere. Răspunde fără să pretinzi că ai verificat informații live. Întrebarea utilizatorului: '+question;
+        response=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+          method:'POST',
+          headers:{
+            'Content-Type':'application/json',
+            'x-goog-api-key':geminiKey.trim()
+          },
+          body:JSON.stringify(fallbackBody)
+        });
+        data=await response.json();
+      }
       if(!response.ok)throw new Error(data.error?.message||('Eroare Gemini HTTP '+response.status));
       const stepTexts=(data.steps||[])
         .filter(step=>step.type==='model_output')
