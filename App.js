@@ -179,14 +179,15 @@ export default function App() {
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     setPrințesaMessages(old=>[...old,{role:'user',text:question}]);
     try{
-      const history=[...princessHistoryRef.current,{role:'user',parts:[{text:question}]}].slice(-20);
+      const todayFixtures=fixtures.filter(x=>x.date===today).map(x=>({ora:x.time||'TBA',competitie:x.competition||'Nespecificată',gazde:x.home||'',oaspeti:x.away||'',sursa:x.source||'necunoscută'}));
+      const appContext='\\n\\nCONTEXT DIN APLICAȚIA AI HUB: Data locală: '+today+'. Meciuri programate azi în feed-ul aplicației: '+(todayFixtures.length?JSON.stringify(todayFixtures):'Nu există meciuri disponibile în feed pentru această dată.')+'. Feed actualizat: '+(feed?.generatedAt||'dată necunoscută')+'. Pentru întrebări despre meciurile de azi, folosește această listă și nu inventa meciuri sau ore.';
+      const history=[...princessHistoryRef.current,{role:'user',parts:[{text:question+appContext}]}].slice(-20);
       const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},
         body:JSON.stringify({
-          system_instruction:{parts:[{text:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin Google Search: pentru întrebări factuale, informații care se pot schimba, vreme, știri, evenimente, prețuri și orice subiect actual, folosește căutarea web înainte de răspuns și bazează-te pe rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație. Nu inventa date live. Dacă nu poți verifica online, spune clar acest lucru.'}]},
+          system_instruction:{parts:[{text:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Nu pretinde că ai acces la internet sau la informații live dacă acestea nu sunt furnizate în context. Pentru întrebări despre meciurile de azi, folosește lista de meciuri transmisă din feed-ul AI HUB; dacă lista este goală, spune că feed-ul nu conține momentan meciuri pentru azi și nu inventa partide sau ore. Pentru vreme, știri, prețuri și alte informații actuale pe care nu le poți verifica din context, explică pe scurt că nu ai verificare live.'}]},
           contents:history,
-          tools:[{google_search:{}}],
           generationConfig:{temperature:0.65,maxOutputTokens:700}
         })
       });
@@ -245,7 +246,6 @@ export default function App() {
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
           contents:[{role:'user',parts:[{text:'Răspunde exact: Conexiunea Gemini funcționează.'}]}],
-          tools:[{google_search:{}}],
           generationConfig:{maxOutputTokens:80}
         })
       });
