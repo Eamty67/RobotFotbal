@@ -280,7 +280,19 @@ export default function App() {
     if(cached.length){setOdds(cached);setOddsStatus('Cote reale găsite în feed: '+cached.length+' variante.');return;}
     if(apiKey&&match.fixtureId){
       try{const r=await fetch('https://v3.football.api-sports.io/odds?fixture='+encodeURIComponent(match.fixtureId),{headers:{'x-apisports-key':apiKey}});const j=await r.json();if(!r.ok||(j.errors&&Object.keys(j.errors).length))throw new Error(JSON.stringify(j.errors));if(id!==requestId.current)return;
-        const rows=[];(j.response||[]).forEach(item=>(item.bookmakers||[]).forEach(book=>(book.bets||[]).forEach(bet=>(bet.values||[]).forEach(v=>{const price=Number(v.odd);if(Number.isFinite(price)&&price>1)rows.push({book:book.name,market:bet.name,selection:v.value,odd:price,source:'API-Football'});})))));
+        const rows=[];
+        (j.response||[]).forEach(item=>{
+          (item.bookmakers||[]).forEach(book=>{
+            (book.bets||[]).forEach(bet=>{
+              (bet.values||[]).forEach(v=>{
+                const price=Number(v.odd);
+                if(Number.isFinite(price)&&price>1){
+                  rows.push({book:book.name,market:bet.name,selection:v.value,odd:price,source:'API-Football'});
+                }
+              });
+            });
+          });
+        });
         setOdds(rows);setOddsStatus(rows.length?'Cote reale preluate din API-Football.':'API-Football nu a returnat cote pentru acest meci.');
       }catch(e){if(id===requestId.current)setOddsStatus('Nu există cote în feed; API-Football: '+e.message);}
     }else setOddsStatus(apiKey?'Nu există cote în feed și meciul nu are fixture ID API-Football.':'Nu există cote în feed pentru acest meci. Configurează API-Football în Setări pentru o a doua sursă. Nu afișăm cote inventate.');
