@@ -31,3 +31,6 @@ Workflow-ul zilnic salvează snapshot-uri, biletul și istoricul. Rezultatele se
 
 ## Surse și limite
 Planurile gratuite au limite de cereri, ligi, piețe, case și întârzieri. TheRundown Free include pre-match moneylines, spreads și totals de la trei surse, cu întârziere de 5 minute și limită de date; API-Football Free are 100 cereri/zi. Disponibilitatea reală diferă în funcție de competiție și meci. Datele publice despre volumul real al pariurilor nu sunt oferite uniform, deci popularitatea nu este inventată.
+
+
+Build Android: workflowul APK se declanșează la actualizările ramurii AI-Hub.
