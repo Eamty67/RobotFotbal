@@ -485,7 +485,7 @@ export default function App() {
           <View style={s.separator}/>
           <Text style={s.sectionLabel}>PIEȚE ȘI COTE REALE</Text>
           <Text style={s.body}>{oddsStatus}</Text>
-          {odds.slice(0,100).map((o,i)=><View key={i} style={s.oddRow}>
+          {odds.map((o,i)=><View key={i} style={s.oddRow}>
             <View style={{flex:1}}><Text style={s.body}>{o.market}</Text><Text style={s.muted}>{o.selection} · {o.book}</Text>
               <Text style={{color:o.probabilityBasis==='no-vig'?C.green:C.yellow,fontSize:11,fontWeight:'700'}}>
                 {o.marketProbability==null?'Șansă indisponibilă':(o.probabilityBasis==='no-vig'?'Șansă estimată fără marja casei: ':'Probabilitate implicită (marja inclusă): ')+(o.marketProbability*100).toFixed(1)+'%'}
