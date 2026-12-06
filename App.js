@@ -424,6 +424,14 @@ export default function App() {
           <Text style={s.muted}>{groqKey?'Cheia Groq este salvată local.':'Cheia Groq nu este configurată.'}</Text>
         </Panel>
 
+        <Panel>
+          <Tag color={C.cyan}>GOOGLE GEMINI · 3.5 FLASH LITE</Tag>
+          <Text style={s.body}>Motor de rezervă Google Gemini. Modelul setat în test este gemini-3.5-flash-lite, cu Google Search dacă proiectul permite funcția. Cheia se păstrează local pe telefon.</Text>
+          <TextInput value={geminiDraft} onChangeText={setGeminiDraft} placeholder="Cheie Google Gemini API (AIza...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
+          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini 3.5"} kind="secondary" onPress={testGemini} disabled={geminiTestBusy||mateiBusy}/></View>
+          <Text style={s.muted}>{geminiTestStatus}</Text>
+          <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
+        </Panel>
         <Panel><Tag color={C.purple}>THE RUNDOWN</Tag><Text style={s.body}>Conectorul TheRundown nu este activat în această versiune. Nu afișăm date ca și cum ar fi conectate.</Text></Panel>
         <Panel><Tag color={C.blue}>DATE PUBLICE</Tag><Text style={s.body}>Meciurile din feed-ul public sunt orientative și pot avea întârzieri. Pentru cote live este necesar un furnizor API cu plan și endpoint-uri care permit accesul.</Text><Text style={s.muted}>Stocarea cheii pe dispozitiv este locală; nu este un seif hardware și nu trebuie partajată.</Text></Panel>
       </>}
