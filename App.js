@@ -200,7 +200,7 @@ export default function App() {
   };
 
   const saveRundownKey = async () => {
-    const value=rundownDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
+    const value=rundownDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
     if(!value){
       await AsyncStorage.removeItem('aihub.therundown.key.v1');
       setRundownKey('');setRundownStatus('Cheia TheRundown a fost ștearsă de pe acest telefon.');
