@@ -72,20 +72,19 @@ export default function App() {
   const [geminiDraft,setGeminiDraft] = useState('');
   const [geminiTestBusy,setGeminiTestBusy] = useState(false);
   const [geminiTestStatus,setGeminiTestStatus] = useState('Gemini este păstrat ca variantă veche.');
-  const [perplexityKey,setPerplexityKey] = useState('');
-  const [perplexityDraft,setPerplexityDraft] = useState('');
-  const [perplexityTestBusy,setPerplexityTestBusy] = useState(false);
-  const [perplexityTestStatus,setPerplexityTestStatus] = useState('Adaugă cheia Perplexity și testează accesul web.');
+  const [groqKey,setGroqKey] = useState('');
+  const [groqDraft,setGroqDraft] = useState('');
+  const [groqTestBusy,setGroqTestBusy] = useState(false);
+  const [groqTestStatus,setGroqTestStatus] = useState('Adaugă cheia Groq și testează conexiunea.');
   const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Prințesa. Activează conversația vocală și vorbește cu mine în română.'}]);
   const [mateiListening,setMateiListening] = useState(false);
   const [mateiBusy,setMateiBusy] = useState(false);
   const [mateiActive,setMateiActive] = useState(false);
-  const [mateiStatus,setMateiStatus] = useState('Introdu cheia Gemini în Setări, apoi activează conversația vocală.');
+  const [mateiStatus,setMateiStatus] = useState('Introdu cheia Groq în Setări, apoi activează conversația vocală.');
   const mateiActiveRef = useRef(false);
   const mateiBusyRef = useRef(false);
   const mateiRestartRef = useRef(null);
   const mateiHistoryRef = useRef([]);
-  const mateiPerplexityResponseIdRef = useRef(null);
 
   useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
@@ -126,15 +125,15 @@ export default function App() {
     let alive = true;
     (async () => {
       try {
-        const [key,savedTickets,savedHistory,savedGeminiKey,savedPerplexityKey] = await Promise.all([
-          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1'),AsyncStorage.getItem('aihub.perplexity.key.v1')
+        const [key,savedTickets,savedHistory,savedGeminiKey,savedGroqKey] = await Promise.all([
+          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1'),AsyncStorage.getItem('aihub.groq.key.v1')
         ]);
         if (!alive) return;
         if (key) { setApiKey(key); setKeyDraft(key); setApiStatus('Cheie salvată pe acest telefon'); }
         if (savedTickets) setTickets(JSON.parse(savedTickets));
         if (savedHistory) setHistory(JSON.parse(savedHistory));
         if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);}
-        if (savedPerplexityKey) {setPerplexityKey(savedPerplexityKey);setPerplexityDraft(savedPerplexityKey);setMateiStatus('Perplexity este configurat. Activează conversația vocală.');}
+        if (savedGroqKey) {setGroqKey(savedGroqKey);setGroqDraft(savedGroqKey);setMateiStatus('Groq este configurat. Activează conversația vocală.');}
       } catch (_) {}
       if (alive) loadFeed();
     })();
@@ -167,59 +166,45 @@ export default function App() {
     await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setMateiStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
     Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
   };
-  const savePerplexityKey = async () => {
-    const value=perplexityDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
-    if(!value){await AsyncStorage.removeItem('aihub.perplexity.key.v1');setPerplexityKey('');setMateiStatus('Cheia Perplexity a fost ștearsă.');return;}
-    await AsyncStorage.setItem('aihub.perplexity.key.v1',value);setPerplexityKey(value);setMateiStatus('Cheia Perplexity salvată local. Poți testa conexiunea.');
-    Alert.alert('Salvat','Cheia Perplexity a fost salvată local pe acest telefon.');
+  const saveGroqKey = async () => {
+    const value=groqDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
+    if(!value){await AsyncStorage.removeItem('aihub.groq.key.v1');setGroqKey('');setMateiStatus('Cheia Groq a fost ștearsă.');return;}
+    await AsyncStorage.setItem('aihub.groq.key.v1',value);setGroqKey(value);setMateiStatus('Cheia Groq a fost salvată local. Apasă TESTEAZĂ GROQ.');
+    Alert.alert('Salvat','Cheia Groq a fost salvată local pe acest telefon.');
   };
   const askMatei = async raw => {
     const question=clean(raw);
     if(!question || mateiBusyRef.current)return;
-    if(!perplexityKey){setMateiStatus('Lipsește cheia Perplexity. Adaug-o în Setări.');return;}
-    mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Prințesa se gândește…');
+    if(!groqKey){setMateiStatus('Lipsește cheia Groq. Adaug-o în Setări.');return;}
+    mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Prințesa caută și pregătește răspunsul…');
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
-    setMateiMessages(old=>[...old,{role:'user',text:question}]);
     try{
-      const requestBody={
-        model:'perplexity/sonar',
-        input:question,
-        instructions:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română, cu o voce feminină. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul discuției și leagă răspunsurile de ce a spus utilizatorul anterior; nu cere repetarea informațiilor deja oferite. Răspunde direct, cald, clar și concis, ca într-o conversație reală, fără formule rigide și fără să repeți inutil întrebarea. Ai acces la internet prin instrumentul web_search: pentru întrebări factuale, informații care se pot schimba și orice subiect actual, caută informații recente înainte să răspunzi și folosește rezultatele găsite. Pentru vreme, întreabă localitatea doar dacă nu este cunoscută din conversație; nu inventa locația, prognoza, știrile sau alte date. Dacă nu găsești informații live ori internetul nu funcționează, spune clar că nu ai putut verifica online și oferă totuși ce poți explica din cunoștințe generale, marcând ce nu este actualizat. Nu afirma niciodată că ești conectat permanent sau că ai verificat internetul dacă nu ai făcut căutarea.',
-        tools:[{type:'web_search'}],
-        max_output_tokens:600
-      };
-      if(mateiPerplexityResponseIdRef.current) requestBody.previous_response_id=mateiPerplexityResponseIdRef.current;
-      let response=await fetch('https://api.perplexity.ai/v1/agent',{
+      const systemMessage={role:'system',content:'Ești Prințesa, asistenta vocală personală a utilizatorului. Vorbești fluent, natural și exclusiv în limba română. Ești un partener de conversație generală, nu doar un asistent de fotbal. Păstrează contextul conversației din mesajele anterioare. Răspunde direct, cald, clar și concis, potrivit pentru a fi rostit cu voce tare. Pentru informații actuale, știri, scoruri, vreme, prețuri, program sau orice fapt care se poate schimba, folosește instrumentul browser_search înainte de răspuns. Nu inventa căutări, surse sau date. Dacă nu poți verifica online, spune clar acest lucru. Nu citi cu voce tare adrese web sau marcaje tehnice de citare.'};
+      const recentHistory=mateiHistoryRef.current.slice(-12);
+      const messages=[systemMessage,...recentHistory,{role:'user',content:question}];
+      const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+perplexityKey.trim()},
-        body:JSON.stringify(requestBody)
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqKey.trim()},
+        body:JSON.stringify({model:'openai/gpt-oss-20b',messages,tools:[{type:'browser_search'}],tool_choice:'auto',temperature:1,max_completion_tokens:1200,reasoning_effort:'low',stream:false})
       });
-      let data=await response.json();
-      if(!response.ok)throw new Error(data.error?.message||('Eroare Perplexity HTTP '+response.status));
-      const outputTexts=(data.output||[]).filter(item=>item.type==='message').flatMap(item=>Array.isArray(item.content)?item.content:[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text);
-      const answer=String(data.output_text||outputTexts.join('')||'').trim();
-      if(!answer)throw new Error('Perplexity nu a returnat un răspuns text. Verifică accesul și creditele API.');
-      if(data.id)mateiPerplexityResponseIdRef.current=data.id;
-      setMateiMessages(old=>[...old,{role:'model',text:answer}]);
-      const searched=(data.output||[]).some(item=>item.type==='search_results');
-      setMateiStatus(searched?'Am verificat și informații de pe internet. Îți răspund…':'Îți răspund vocal…');
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error?.message||('Eroare Groq HTTP '+response.status));
+      const answer=String(data.choices?.[0]?.message?.content||'').trim();
+      if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
+      mateiHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
+      setMateiStatus('Răspuns primit de la Groq. Îți răspund vocal…');
+      const spokenAnswer=answer.replace(/\\[[0-9]+\\]/g,'').replace(/https?:\\/\\/\\S+/g,'').replace(/\\*\\*/g,'').trim();
       Speech.stop();
       const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
-        const femaleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='female')
-          ||romanianVoices.find(v=>/female|feminin|femeie|woman/i.test(String(v.name||'')+' '+String(v.identifier||'')));
-        Speech.speak(answer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
-      }catch(_){
-        Speech.speak(answer,{language:'ro-RO',rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
-      }
+        const femaleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='female')||romanianVoices.find(v=>/female|feminin|femeie|woman/i.test(String(v.name||'')+' '+String(v.identifier||'')));
+        Speech.speak(spokenAnswer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+      }catch(_){Speech.speak(spokenAnswer,{language:'ro-RO',rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});}
     }catch(e){
-      const message=String(e.message||e);
-      setMateiMessages(old=>[...old,{role:'model',text:'Nu am putut contacta Perplexity: '+message}]);
-      setMateiStatus('Eroare Perplexity: '+message);
-      mateiBusyRef.current=false;setMateiBusy(false);
-      if(mateiActiveRef.current)startMateiRecognition();
+      const message=String(e.message||e);setMateiStatus('Eroare Groq: '+message);
+      mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();
     }
   };
   const startMateiRecognition = () => {
@@ -229,30 +214,29 @@ export default function App() {
   };
   const toggleMatei = async () => {
     if(mateiActiveRef.current){mateiActiveRef.current=false;setMateiActive(false);clearTimeout(mateiRestartRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setMateiListening(false);setMateiStatus('Conversația vocală a fost oprită.');return;}
-    if(!perplexityKey){setMateiStatus('Adaugă mai întâi cheia Perplexity în Setări.');setTab('settings');return;}
+    if(!groqKey){setMateiStatus('Adaugă mai întâi cheia Groq în Setări.');setTab('settings');return;}
     try{
       const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if(!permission.granted){setMateiStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
       mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Prințesa este activă. Vorbește natural.');startMateiRecognition();
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
   };
-  const testPerplexity = async () => {
-    const key=(perplexityDraft||perplexityKey).trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
-    if(!key){setPerplexityTestStatus('Introdu cheia Perplexity înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Perplexity în câmp.');return;}
-    setPerplexityTestBusy(true);setPerplexityTestStatus('Se verifică API-ul și căutarea pe internet…');
+  const testGroq = async () => {
+    const key=(groqDraft||groqKey).trim().replace(/^Bearer\\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
+    if(!key){setGroqTestStatus('Introdu cheia Groq înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Groq în câmp.');return;}
+    setGroqTestBusy(true);setGroqTestStatus('Se verifică cheia Groq și căutarea pe internet…');
     try{
-      const response=await fetch('https://api.perplexity.ai/v1/agent',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify({model:'perplexity/sonar',input:'Caută pe internet și spune în română ce dată este astăzi în România. Confirmă că ai folosit căutarea web.',tools:[{type:'web_search'}],max_output_tokens:120})});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
-      const searched=(data.output||[]).some(item=>item.type==='search_results');
-      if(!searched)throw new Error('Cheia a fost acceptată, dar API-ul nu a returnat rezultate de căutare web. Verifică accesul și creditele Perplexity.');
-      const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text').map(part=>part.text).join('')||'').trim();
-      if(!answer)throw new Error('Căutarea web a pornit, dar nu a venit un răspuns.');
-      await AsyncStorage.setItem('aihub.perplexity.key.v1',key);setPerplexityKey(key);setPerplexityDraft(key);
-      setPerplexityTestStatus('CONECTATĂ LA INTERNET: '+answer);setMateiStatus('Perplexity este conectat. Activează conversația vocală.');
-      Alert.alert('Perplexity conectat','Cheia este validă și căutarea pe internet a funcționat.');
-    }catch(e){const message=String(e.message||e);setPerplexityTestStatus('TEST EȘUAT: '+message);Alert.alert('Conexiune Perplexity nereușită',message);}
-    finally{setPerplexityTestBusy(false);}
+      const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+        method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+        body:JSON.stringify({model:'openai/gpt-oss-20b',messages:[{role:'system',content:'Răspunde în limba română, foarte scurt. Trebuie să folosești efectiv browser_search și să spui ce ai verificat online.'},{role:'user',content:'Folosește browser_search pentru a verifica data curentă și o informație recentă despre România. Spune pe scurt ce ai găsit.'}],tools:[{type:'browser_search'}],tool_choice:'required',max_completion_tokens:500,reasoning_effort:'low',stream:false})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
+      const answer=String(data.choices?.[0]?.message?.content||'').trim();if(!answer)throw new Error('Groq nu a returnat răspunsul după căutarea web.');
+      await AsyncStorage.setItem('aihub.groq.key.v1',key);setGroqKey(key);setGroqDraft(key);
+      setGroqTestStatus('CONECTATĂ: '+answer);setMateiStatus('Groq este conectat. Activează conversația vocală.');
+      Alert.alert('Groq conectat','Cheia este validă, iar testul cu browser_search a returnat un răspuns.');
+    }catch(e){const message=String(e.message||e);setGroqTestStatus('TEST EȘUAT: '+message);Alert.alert('Conexiune Groq nereușită',message);}
+    finally{setGroqTestBusy(false);}
   };
   const testGemini = async () => {
     const key=(geminiDraft||geminiKey).trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
@@ -394,7 +378,7 @@ export default function App() {
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
       {tab==='matei'&&<>
-        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL PERPLEXITY</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație în română, fără să tastezi fiecare întrebare. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GROQ</Tag><Text style={s.heroTitle}>Vorbește cu Prințesa</Text><Text style={s.muted}>Conversație vocală în română, cu răspunsuri Groq și căutare web la întrebările actuale. Activează microfonul o singură dată; Prințesa ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
         <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
             <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
@@ -432,21 +416,14 @@ export default function App() {
           <Button title="Șterge cheia de pe telefon" kind="ghost" onPress={()=>{setKeyDraft('');saveKey();}}/>
         </Panel>
         <Panel>
-          <Tag color={C.green}>PRINȚESA · PERPLEXITY CU CĂUTARE WEB</Tag>
-          <Text style={s.body}>Motorul de răspuns folosește Perplexity Agent API și poate căuta pe internet. Cheia se păstrează local pe telefon; nu o publica în GitHub. Utilizarea API poate costa în funcție de consum și de creditele contului.</Text>
-          <TextInput value={perplexityDraft} onChangeText={setPerplexityDraft} placeholder="Cheie Perplexity API (pplx-...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
-          <View style={s.row}><Button title="Salvează cheia Perplexity" onPress={savePerplexityKey}/><Button title={perplexityTestBusy?"Se testează…":"Testează internetul"} kind="secondary" onPress={testPerplexity} disabled={perplexityTestBusy||mateiBusy}/></View>
-          <Text style={s.muted}>{perplexityTestStatus}</Text>
-          <Text style={s.muted}>{perplexityKey?'Cheia Perplexity este salvată local.':'Cheia Perplexity nu este configurată.'}</Text>
+          <Tag color={C.green}>PRINȚESA · GROQ CU CĂUTARE WEB</Tag>
+          <Text style={s.body}>Motor conversațional rapid Groq, cu browser_search integrat pentru informații actuale. Cheia se păstrează local pe telefon. Planul gratuit are limite de utilizare care pot varia în funcție de model și cont.</Text>
+          <TextInput value={groqDraft} onChangeText={setGroqDraft} placeholder="Cheie Groq API (gsk_...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
+          <View style={s.row}><Button title="Salvează cheia Groq" onPress={saveGroqKey}/><Button title={groqTestBusy?"Se testează…":"Testează Groq + internet"} kind="secondary" onPress={testGroq} disabled={groqTestBusy||mateiBusy}/></View>
+          <Text style={s.muted}>{groqTestStatus}</Text>
+          <Text style={s.muted}>{groqKey?'Cheia Groq este salvată local.':'Cheia Groq nu este configurată.'}</Text>
         </Panel>
-        <Panel>
-          <Tag color={C.cyan}>MATEI · GOOGLE GEMINI (PĂSTRAT)</Tag>
-          <Text style={s.body}>Cheia Gemini este separată de API-Football și se păstrează local pe telefon. Nu o publica în GitHub.</Text>
-          <TextInput value={geminiDraft} onChangeText={setGeminiDraft} placeholder="Cheie Google Gemini API" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
-          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini"} kind="secondary" onPress={testGemini} disabled={mateiBusy||geminiTestBusy}/></View>
-          <Text style={s.muted}>{geminiTestStatus}</Text>
-          <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
-        </Panel>
+
         <Panel><Tag color={C.purple}>THE RUNDOWN</Tag><Text style={s.body}>Conectorul TheRundown nu este activat în această versiune. Nu afișăm date ca și cum ar fi conectate.</Text></Panel>
         <Panel><Tag color={C.blue}>DATE PUBLICE</Tag><Text style={s.body}>Meciurile din feed-ul public sunt orientative și pot avea întârzieri. Pentru cote live este necesar un furnizor API cu plan și endpoint-uri care permit accesul.</Text><Text style={s.muted}>Stocarea cheii pe dispozitiv este locală; nu este un seif hardware și nu trebuie partajată.</Text></Panel>
       </>}
