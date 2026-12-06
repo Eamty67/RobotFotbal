@@ -28,6 +28,34 @@ const dateText = value => {
 };
 const clean = v => String(v ?? '').trim();
 const unique = xs => [...new Map(xs.map(x => [String(x.fixtureId || [x.date,x.home,x.away].join('|')),x])).values()];
+const normalizeTeam = v => clean(v).normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const enrichOddsProbabilities = rows => {
+  const groups = new Map();
+  rows.forEach((row,index) => {
+    const market = clean(row.market).toLowerCase();
+    const selection = clean(row.selection).toLowerCase();
+    const line = (market+' '+selection).match(/(?:over|under|o\\s*\\/\\s*u|\\b[ou])\\s*([0-9]+(?:[.,][0-9]+)?)/i)?.[1] || '';
+    const key = [row.source||'',row.book||'',market,line].join('|');
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(index);
+  });
+  const result = rows.map(row => ({...row,marketProbability:null,probabilityBasis:'implied'}));
+  groups.forEach(indices => {
+    const inverse = indices.map(i => 1/Number(rows[i].odd)).filter(Number.isFinite);
+    const total = inverse.reduce((a,b)=>a+b,0);
+    indices.forEach((index,j) => {
+      const raw = 1/Number(rows[index].odd);
+      if(indices.length>=2 && total>0){
+        result[index].marketProbability=raw/total;
+        result[index].probabilityBasis='no-vig';
+      } else {
+        result[index].marketProbability=raw;
+        result[index].probabilityBasis='with-margin';
+      }
+    });
+  });
+  return result;
+};
 
 function Button({title,onPress,kind='primary',small=false,disabled=false}) {
   return <TouchableOpacity disabled={disabled} onPress={onPress} activeOpacity={0.8}
@@ -65,6 +93,11 @@ export default function App() {
   const [odds,setOdds] = useState([]);
   const [oddsStatus,setOddsStatus] = useState('Selectează un meci pentru a verifica piețele disponibile.');
   const [search,setSearch] = useState('');
+  const [manualHome,setManualHome] = useState('');
+  const [manualAway,setManualAway] = useState('');
+  const [manualDate,setManualDate] = useState(todayISO());
+  const [manualLookupBusy,setManualLookupBusy] = useState(false);
+  const [manualStatus,setManualStatus] = useState('Introdu echipele și data pentru a căuta meciul și cotele.');
   const [tickets,setTickets] = useState([]);
   const [history,setHistory] = useState([]);
   const requestId = useRef(0);
@@ -329,7 +362,8 @@ export default function App() {
     }
     if(id!==requestId.current) return;
     const uniqueRows=[...new Map(rows.map(o=>[[(o.source||''),(o.book||''),(o.market||''),(o.selection||''),o.odd].join('|'),o])).values()];
-    setOdds(uniqueRows);
+    const scoredRows=enrichOddsProbabilities(uniqueRows);
+    setOdds(scoredRows);
     if(uniqueRows.length){
       const intervalCount=uniqueRows.filter(o=>/range|interval|goluri între|total goals range/i.test(String(o.market)+' '+String(o.selection))).length;
       setOddsStatus('Cote reale preluate: '+uniqueRows.length+'. Surse: '+[...new Set(uniqueRows.map(o=>o.source))].join(', ')+'.'+(intervalCount?' Intervalele de goluri găsite: '+intervalCount+'.':'')+apiNote);
@@ -337,6 +371,51 @@ export default function App() {
       setOddsStatus('Nu există cote publicate pentru acest meci în feed-ul disponibil.'+(match.eventId?' Evenimentul TheRundown a fost identificat, dar nu are prețuri returnate.':'')+(!apiKey?' Pentru API-Football este necesară cheia proprie, dar feed-ul TheRundown a fost verificat.':'')+apiNote);
     }
     setTab('analysis');
+  };
+
+  const lookupManualMatch = async () => {
+    const home=clean(manualHome), away=clean(manualAway), date=clean(manualDate);
+    if(!home || !away || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){
+      setManualStatus('Completează echipa gazdă, echipa oaspete și data în format AAAA-LL-ZZ.');
+      return;
+    }
+    setManualLookupBusy(true);
+    setManualStatus('Caut meciul în program și verific cotele disponibile…');
+    try{
+      const nh=normalizeTeam(home), na=normalizeTeam(away);
+      let found=fixtures.find(f=>f.date===date &&
+        (normalizeTeam(f.home)===nh || normalizeTeam(f.home).includes(nh) || nh.includes(normalizeTeam(f.home))) &&
+        (normalizeTeam(f.away)===na || normalizeTeam(f.away).includes(na) || na.includes(normalizeTeam(f.away))));
+      if(apiKey){
+        try{
+          const url='https://v3.football.api-sports.io/fixtures?'+new URLSearchParams({date,timezone:'Europe/Bucharest'});
+          const response=await fetch(url,{headers:{'x-apisports-key':apiKey}});
+          const data=await response.json();
+          if(!response.ok || (data.errors && Object.keys(data.errors).length)) throw new Error(JSON.stringify(data.errors));
+          const apiMatch=(data.response||[]).find(item=>{
+            const h=normalizeTeam(item.teams?.home?.name), a=normalizeTeam(item.teams?.away?.name);
+            return (h===nh || h.includes(nh) || nh.includes(h)) && (a===na || a.includes(na) || na.includes(a));
+          });
+          if(apiMatch){
+            const fx=apiMatch.fixture||{}, league=apiMatch.league||{};
+            found={date:date,time:fx.date?fx.date.slice(11,16):'',home:apiMatch.teams?.home?.name||home,
+              away:apiMatch.teams?.away?.name||away,competition:league.name||'API-Football',
+              fixtureId:fx.id,homeTeamId:apiMatch.teams?.home?.id,awayTeamId:apiMatch.teams?.away?.id,
+              leagueId:league.id,season:league.season,source:'API-Football'};
+          }
+        }catch(apiError){
+          setManualStatus('Căutarea API-Football a eșuat; verific feed-ul local. '+apiError.message);
+        }
+      }
+      const match=found||{date,home,away,competition:'Meci introdus manual',source:'Introducere manuală'};
+      setManualStatus(found?'Meci identificat. Se descarcă toate cotele returnate de furnizor…':
+        'Meciul nu a fost găsit în programul conectat. Verific totuși feed-ul de cote după echipe și dată.');
+      await loadOdds(match);
+      setManualStatus(found?'Meci identificat. Cotele disponibile au fost actualizate.':
+        'Căutare terminată. Dacă nu apar cote, furnizorul nu a publicat acest meci sau nu a putut fi identificat.');
+    }catch(error){
+      setManualStatus('Nu am putut căuta meciul: '+String(error.message||error));
+    }finally{setManualLookupBusy(false);}
   };
 
   const addManualPick = async row => {
@@ -388,7 +467,17 @@ export default function App() {
         {!filtered.length&&<Panel><Text style={s.muted}>Nu există rezultate pentru căutarea introdusă.</Text></Panel>}
       </>}
       {tab==='analysis'&&<>
-        <Heading>Analiză meci</Heading>
+        <Heading>Calculator meci manual</Heading>
+        <Panel>
+          <Text style={s.body}>Introdu meciul. Matei caută partida în programul furnizorului și descarcă toate piețele și cotele publicate pentru ea.</Text>
+          <TextInput value={manualHome} onChangeText={setManualHome} placeholder="Echipa gazdă" placeholderTextColor={C.muted} style={s.input}/>
+          <TextInput value={manualAway} onChangeText={setManualAway} placeholder="Echipa oaspete" placeholderTextColor={C.muted} style={s.input}/>
+          <Text style={s.muted}>Data meciului · format AAAA-LL-ZZ</Text>
+          <TextInput value={manualDate} onChangeText={setManualDate} placeholder="AAAA-LL-ZZ" placeholderTextColor={C.muted} style={s.input}/>
+          <Button title={manualLookupBusy?'Se caută meciul și cotele…':'CAUTĂ MECIUL ȘI ACTUALIZEAZĂ COTELE'} onPress={lookupManualMatch} disabled={manualLookupBusy}/>
+          <Text style={s.muted}>{manualStatus}</Text>
+        </Panel>
+        <Heading>Analiză meci {selected?<Button title="Actualizează cote" kind="secondary" small onPress={()=>loadOdds(selected)}/>:null}</Heading>
         {selected?<Panel>
           <Tag color={C.cyan}>{selected.competition||'Competiție'}</Tag>
           <Text style={s.heroTitle}>{selected.home} – {selected.away}</Text>
@@ -397,7 +486,11 @@ export default function App() {
           <Text style={s.sectionLabel}>PIEȚE ȘI COTE REALE</Text>
           <Text style={s.body}>{oddsStatus}</Text>
           {odds.slice(0,100).map((o,i)=><View key={i} style={s.oddRow}>
-            <View style={{flex:1}}><Text style={s.body}>{o.market}</Text><Text style={s.muted}>{o.selection} · {o.book}</Text></View>
+            <View style={{flex:1}}><Text style={s.body}>{o.market}</Text><Text style={s.muted}>{o.selection} · {o.book}</Text>
+              <Text style={{color:o.probabilityBasis==='no-vig'?C.green:C.yellow,fontSize:11,fontWeight:'700'}}>
+                {o.marketProbability==null?'Șansă indisponibilă':(o.probabilityBasis==='no-vig'?'Șansă estimată fără marja casei: ':'Probabilitate implicită (marja inclusă): ')+(o.marketProbability*100).toFixed(1)+'%'}
+              </Text>
+            </View>
             <Text style={s.odd}>{o.odd??'—'}</Text>
             {o.odd&&<Button title="+" small kind="secondary" onPress={()=>addManualPick(o)}/>}
           </View>)}
@@ -408,7 +501,7 @@ export default function App() {
             {(m.offers||[]).map((offer,k)=><Text key={k} style={s.muted}>{offer.selection} · cotă {offer.odds??'—'} · {offer.bookmaker||offer.source||'sursă'}</Text>)}
           </View>)}
           {!(feed?.matchIntelligence?.[String(selected.date)+'|'+selected.home+'|'+selected.away]?.markets||[]).some(m=>m.code==='GOAL_INTERVAL')&&<Text style={s.muted}>Intervalele de goluri sunt urmărite separat. Vor apărea aici numai dacă furnizorul publică efectiv selecțiile și cotele.</Text>}
-          <Text style={s.muted}>Număr piețe/variante returnate: {odds.length}. Sunt afișate numai cotele reale primite de la furnizor; lipsurile rămân marcate ca indisponibile.</Text>
+          <Text style={s.muted}>Număr piețe/variante returnate: {odds.length}. Când furnizorul returnează toate rezultatele unei piețe pentru aceeași casă, procentul este normalizat fără marja casei. În lipsa rezultatelor complete, vezi doar probabilitatea implicită din cotă, cu marja inclusă. Nicio estimare nu garantează câștigul și nu reprezintă certitudinea rezultatului real.</Text>
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
       {tab==='matei'&&<>
