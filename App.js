@@ -29,6 +29,42 @@ const dateText = value => {
 const clean = v => String(v ?? '').trim();
 const unique = xs => [...new Map(xs.map(x => [String(x.fixtureId || [x.date,x.home,x.away].join('|')),x])).values()];
 const normalizeTeam = v => clean(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const evaluateTicketResult = (ticket, fixture) => {
+  const status=String(fixture?.fixture?.status?.short||'').toUpperCase();
+  if(['CANC','ABD','AWD','WO'].includes(status)) return 'void';
+  if(!['FT','AET','PEN'].includes(status)) return 'pending';
+  const home=Number(fixture?.goals?.home), away=Number(fixture?.goals?.away);
+  if(!Number.isFinite(home)||!Number.isFinite(away)) return 'pending';
+  const market=clean(ticket.market).toLowerCase();
+  const selection=clean(ticket.selection).toLowerCase();
+  const combined=market+' '+selection;
+  const yes=['yes','da','true'].includes(selection), no=['no','nu','false'].includes(selection);
+  let won=null;
+  if(/both teams to score|both teams score|ambele echipe marcheaza|gg|btts/.test(combined)){
+    const scored=home>0&&away>0;
+    if(yes) won=scored; else if(no) won=!scored;
+  } else if(/over|under|total goals|goluri totale|peste|sub/.test(combined)){
+    const lineMatch=combined.match(/(?:over|under|peste|sub)\s*([0-9]+(?:[.,][0-9]+)?)/);
+    const line=lineMatch?Number(lineMatch[1].replace(',','.')):NaN;
+    const over=/over|peste/.test(selection), under=/under|sub/.test(selection);
+    if(Number.isFinite(line)&&(over||under)){
+      const total=home+away;
+      won=over?total>line:total<line;
+      if(total===line) return 'void';
+    }
+  } else if(/double chance|sansa dubla|șansă dublă/.test(market)){
+    const draw=home===away, homeWin=home>away, awayWin=away>home;
+    if(/1x|home or draw|gazde sau egal/.test(selection)) won=homeWin||draw;
+    else if(/x2|away or draw|oaspeti sau egal/.test(selection)) won=awayWin||draw;
+    else if(/12|home or away|gazde sau oaspeti/.test(selection)) won=homeWin||awayWin;
+  } else if(/match winner|match result|full.?time result|1x2|winner/.test(market)){
+    if(/draw|egal/.test(selection)) won=home===away;
+    else if(/home|gazde/.test(selection)||normalizeTeam(selection)===normalizeTeam(ticket.home)) won=home>away;
+    else if(/away|oaspeti/.test(selection)||normalizeTeam(selection)===normalizeTeam(ticket.away)) won=away>home;
+  }
+  return won===null?'pending':won?'won':'lost';
+};
+
 const enrichOddsProbabilities = rows => {
   const groups = new Map();
   rows.forEach((row,index) => {
@@ -104,6 +140,8 @@ export default function App() {
   const [manualStatus,setManualStatus] = useState('Introdu echipele și data pentru a căuta meciul și cotele.');
   const [tickets,setTickets] = useState([]);
   const [history,setHistory] = useState([]);
+  const [ticketVerifyBusy,setTicketVerifyBusy] = useState(false);
+  const [ticketVerifyStatus,setTicketVerifyStatus] = useState('Verificarea automată folosește rezultatele API-Football.');
   const requestId = useRef(0);
   const [geminiKey,setGeminiKey] = useState('');
   const [geminiDraft,setGeminiDraft] = useState('');
@@ -521,7 +559,7 @@ export default function App() {
   };
 
   const addManualPick = async row => {
-    const item={id:String(Date.now()),match:selected.home+' – '+selected.away,market:row.market,selection:row.selection,odd:row.odd,status:'pending'};
+    const item={id:String(Date.now()),match:selected.home+' – '+selected.away,home:selected.home,away:selected.away,date:selected.date,fixtureId:selected.fixtureId||null,competition:selected.competition||'',market:row.market,selection:row.selection,odd:row.odd,source:row.source||'',status:'pending'};
     const updated=[...tickets,item];
     setTickets(updated);
     await AsyncStorage.setItem('aihub.tickets.v1',JSON.stringify(updated));
@@ -532,6 +570,47 @@ export default function App() {
     setTickets(updated); await AsyncStorage.setItem('aihub.tickets.v1',JSON.stringify(updated));
     const h=[{date:new Date().toISOString(),...updated.find(x=>x.id===id)},...history];
     setHistory(h); await AsyncStorage.setItem('aihub.history.v1',JSON.stringify(h));
+  };
+  const verifyTickets = async () => {
+    if(!tickets.length){setTicketVerifyStatus('Nu există bilete sau selecții salvate pentru verificare.');return;}
+    if(!apiKey){setTicketVerifyStatus('Adaugă și testează cheia API-Football în Setări pentru verificarea automată a rezultatelor.');return;}
+    setTicketVerifyBusy(true);setTicketVerifyStatus('Se verifică rezultatele meciurilor…');
+    try{
+      const fixtureCache=new Map();
+      const dates=[...new Set(tickets.filter(t=>t.status==='pending'&&t.date&&!t.fixtureId).map(t=>t.date))];
+      for(const date of dates){
+        const response=await fetch('https://v3.football.api-sports.io/fixtures?'+new URLSearchParams({date,timezone:'Europe/Bucharest'}),{headers:{'x-apisports-key':apiKey}});
+        const data=await response.json();
+        if(!response.ok||(data.errors&&Object.keys(data.errors).length)) throw new Error(JSON.stringify(data.errors||('HTTP '+response.status)));
+        fixtureCache.set('date:'+date,data.response||[]);
+      }
+      const updated=await Promise.all(tickets.map(async ticket=>{
+        if(ticket.status!=='pending') return ticket;
+        let fixture=null;
+        if(ticket.fixtureId){
+          const key='id:'+ticket.fixtureId;
+          if(!fixtureCache.has(key)){
+            const response=await fetch('https://v3.football.api-sports.io/fixtures?id='+encodeURIComponent(ticket.fixtureId),{headers:{'x-apisports-key':apiKey}});
+            const data=await response.json();
+            if(!response.ok||(data.errors&&Object.keys(data.errors).length)) throw new Error(JSON.stringify(data.errors||('HTTP '+response.status)));
+            fixtureCache.set(key,data.response?.[0]||null);
+          }
+          fixture=fixtureCache.get(key);
+        } else if(ticket.date){
+          const list=fixtureCache.get('date:'+ticket.date)||[];
+          fixture=list.find(item=>normalizeTeam(item.teams?.home?.name)===normalizeTeam(ticket.home)&&normalizeTeam(item.teams?.away?.name)===normalizeTeam(ticket.away))||null;
+        }
+        if(!fixture) return ticket;
+        const nextStatus=evaluateTicketResult(ticket,fixture);
+        return nextStatus===ticket.status?ticket:{...ticket,status:nextStatus,verifiedAt:new Date().toISOString(),score:String(fixture.goals?.home??'—')+'-'+String(fixture.goals?.away??'—')};
+      }));
+      setTickets(updated);await AsyncStorage.setItem('aihub.tickets.v1',JSON.stringify(updated));
+      const changed=updated.filter((t,i)=>t.status!==tickets[i]?.status);
+      if(changed.length){const newHistory=[...changed.map(t=>({date:new Date().toISOString(),...t})),...history];setHistory(newHistory);await AsyncStorage.setItem('aihub.history.v1',JSON.stringify(newHistory));}
+      const counts=updated.reduce((acc,t)=>{acc[t.status||'pending']=(acc[t.status||'pending']||0)+1;return acc;},{});
+      setTicketVerifyStatus('Verificare terminată. Verzi: '+(counts.won||0)+' · Roșii: '+(counts.lost||0)+' · În așteptare: '+(counts.pending||0)+' · Void: '+(counts.void||0)+'. Selecțiile fără ID/date sau piețe nesuportate rămân în așteptare.');
+    }catch(error){setTicketVerifyStatus('Verificarea a eșuat: '+String(error.message||error));}
+    finally{setTicketVerifyBusy(false);}
   };
   const clearTickets = () => Alert.alert('Șterge biletele?','Acțiunea șterge selecțiile salvate pe telefon.',[
     {text:'Anulează',style:'cancel'},{text:'Șterge',style:'destructive',onPress:async()=>{setTickets([]);await AsyncStorage.removeItem('aihub.tickets.v1');}}
@@ -628,12 +707,24 @@ export default function App() {
         <Button title="Oprește vocea Prințesei" kind="secondary" onPress={interruptMateiSpeech}/>
       </>}
       {tab==='tickets'&&<>
-        <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
-        <Panel><Text style={s.body}>Selecțiile adăugate din cotele reale apar aici. Nu generăm bilete AI fără cote și probabilități verificate.</Text><Text style={s.muted}>Selecții salvate: {tickets.length}</Text></Panel>
+        <Heading>Bilete generate și verificare <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
+        <Panel>
+          <Text style={s.body}>Verifică automat biletele salvate cu rezultatele oficiale disponibile prin API-Football. Statuturile se actualizează pentru fiecare selecție: verde, roșu sau în așteptare.</Text>
+          <View style={s.stats}>
+            <Panel style={s.stat}><Text style={[s.statValue,{color:C.green}]}>{tickets.filter(x=>x.status==='won').length}</Text><Text style={s.muted}>Verzi</Text></Panel>
+            <Panel style={s.stat}><Text style={[s.statValue,{color:C.red}]}>{tickets.filter(x=>x.status==='lost').length}</Text><Text style={s.muted}>Roșii</Text></Panel>
+            <Panel style={s.stat}><Text style={[s.statValue,{color:C.yellow}]}>{tickets.filter(x=>!x.status||x.status==='pending').length}</Text><Text style={s.muted}>În așteptare</Text></Panel>
+          </View>
+          <Button title={ticketVerifyBusy?'Se verifică rezultatele…':'VERIFICĂ BILETELE GENERATE'} onPress={verifyTickets} disabled={ticketVerifyBusy}/>
+          <Text style={s.muted}>{ticketVerifyStatus}</Text>
+          <Text style={s.muted}>Pentru verificarea automată este necesară cheia API-Football. Selecțiile vechi fără data/ID-ul meciului și piețele care nu pot fi calculate sigur rămân în așteptare.</Text>
+        </Panel>
+        <Heading>Selecții salvate ({tickets.length})</Heading>
         {tickets.map((x)=><Panel key={x.id}>
           <Text style={s.body}>{x.match}</Text><Text style={s.muted}>{x.market} · {x.selection} · cotă {x.odd??'—'}</Text>
-          <View style={s.row}><Tag color={x.status==='won'?C.green:x.status==='lost'?C.red:x.status==='void'?C.muted:C.yellow}>{x.status==='won'?'CÂȘTIGAT':x.status==='lost'?'PIERDUT':x.status==='void'?'ANULAT':'ÎN AȘTEPTARE'}</Tag>
-            <Button title="Câștigat" small kind="secondary" onPress={()=>setResult(x.id,'won')}/><Button title="Pierdut" small kind="secondary" onPress={()=>setResult(x.id,'lost')}/><Button title="Void" small kind="ghost" onPress={()=>setResult(x.id,'void')}/></View>
+          {x.score&&<Text style={s.muted}>Scor verificat: {x.score}</Text>}
+          <View style={s.row}><Tag color={x.status==='won'?C.green:x.status==='lost'?C.red:x.status==='void'?C.muted:C.yellow}>{x.status==='won'?'VERDE · CÂȘTIGAT':x.status==='lost'?'ROȘU · PIERDUT':x.status==='void'?'VOID / ANULAT':'ÎN AȘTEPTARE'}</Tag>
+            <Button title="Marchează verde" small kind="secondary" onPress={()=>setResult(x.id,'won')}/><Button title="Marchează roșu" small kind="secondary" onPress={()=>setResult(x.id,'lost')}/><Button title="Void" small kind="ghost" onPress={()=>setResult(x.id,'void')}/></View>
         </Panel>)}
         {!tickets.length&&<Panel><Text style={s.muted}>Nu ai adăugat încă selecții. Deschide un meci și alege o cotă disponibilă.</Text></Panel>}
       </>}
