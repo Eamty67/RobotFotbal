@@ -167,7 +167,7 @@ export default function App() {
     Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
   };
   const saveGroqKey = async () => {
-    const value=groqDraft.trim().replace(/^Bearer\\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
+    const value=groqDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
     if(!value){await AsyncStorage.removeItem('aihub.groq.key.v1');setGroqKey('');setMateiStatus('Cheia Groq a fost ștearsă.');return;}
     await AsyncStorage.setItem('aihub.groq.key.v1',value);setGroqKey(value);setMateiStatus('Cheia Groq a fost salvată local. Apasă TESTEAZĂ GROQ.');
     Alert.alert('Salvat','Cheia Groq a fost salvată local pe acest telefon.');
@@ -193,7 +193,7 @@ export default function App() {
       if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
       mateiHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
       setMateiStatus('Răspuns primit de la Groq. Îți răspund vocal…');
-      const spokenAnswer=answer.replace(/\\[[0-9]+\\]/g,'').replace(/https?:\\/\\/\\S+/g,'').replace(/\\*\\*/g,'').trim();
+      const spokenAnswer=answer.replace(/\[[0-9]+\]/g,'').replace(/https?:\/\/\S+/g,'').replace(/\*\*/g,'').trim();
       Speech.stop();
       const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
       try{
@@ -222,7 +222,7 @@ export default function App() {
     }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
   };
   const testGroq = async () => {
-    const key=(groqDraft||groqKey).trim().replace(/^Bearer\\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
+    const key=(groqDraft||groqKey).trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
     if(!key){setGroqTestStatus('Introdu cheia Groq înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Groq în câmp.');return;}
     setGroqTestBusy(true);setGroqTestStatus('Se verifică cheia Groq și căutarea pe internet…');
     try{
