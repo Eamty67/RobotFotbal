@@ -111,7 +111,8 @@ def market_matches(code,name,selection):
     if code=="HT_FT": return "half time/full time" in name or "ht/ft" in name
     if code in ("GOAL_FIRST","GOAL_LAST"): return ("first goal" if code=="GOAL_FIRST" else "last goal") in name
     if code=="EXACT_GOALS": return "exact goals" in name or "total goals exact" in name
-    if code=="GOAL_INTERVAL": return "goal range" in name or "goals interval" in name
+    if code=="GOAL_INTERVAL":
+        return ("goal" in name or "total" in name) and any(x in name for x in ("range","interval","between")) or any(x in combined for x in ("1-3 goals","2-4 goals","2-5 goals","3-5 goals","1 to 3 goals","2 to 4 goals","2 to 5 goals","3 to 5 goals"))
     if code.startswith("CORNERS_TOTAL_"):
         line=code.replace("CORNERS_TOTAL_","").replace("_",".")
         return "corner" in name and any(x in name for x in ("over/under","total")) and line in selection
