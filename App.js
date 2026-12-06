@@ -85,6 +85,7 @@ export default function App() {
   const mateiBusyRef = useRef(false);
   const mateiRestartRef = useRef(null);
   const mateiHistoryRef = useRef([]);
+  const mateiSpeechRunRef = useRef(0);
 
   useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
@@ -195,16 +196,30 @@ export default function App() {
       setMateiStatus('Răspuns primit de la Groq. Îți răspund vocal…');
       const spokenAnswer=answer.replace(/\[[0-9]+\]/g,'').replace(/https?:\/\/\S+/g,'').replace(/\*\*/g,'').trim();
       Speech.stop();
-      const finishMateiSpeech=()=>{mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();else setMateiStatus('Răspuns terminat.');};
+      const speechRun=++mateiSpeechRunRef.current;let speechFinished=false;
+      const finishMateiSpeech=()=>{if(speechFinished||speechRun!==mateiSpeechRunRef.current)return;speechFinished=true;mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);}else setMateiStatus('Răspuns terminat.');};
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
         const femaleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='female')||romanianVoices.find(v=>/female|feminin|femeie|woman/i.test(String(v.name||'')+' '+String(v.identifier||'')));
-        Speech.speak(spokenAnswer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});
+        Speech.speak(spokenAnswer,{language:'ro-RO',...(femaleVoice?.identifier?{voice:femaleVoice.identifier}:{}),rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
       }catch(_){Speech.speak(spokenAnswer,{language:'ro-RO',rate:0.93,pitch:1.12,onDone:finishMateiSpeech,onError:finishMateiSpeech});}
     }catch(e){
       const message=String(e.message||e);setMateiStatus('Eroare Groq: '+message);
       mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();
+    }
+  };
+  const interruptMateiSpeech = () => {
+    mateiSpeechRunRef.current++;
+    try { Speech.stop(); } catch (_) {}
+    mateiBusyRef.current=false;
+    setMateiBusy(false);
+    if(mateiActiveRef.current){
+      setMateiStatus('Te ascult…');
+      clearTimeout(mateiRestartRef.current);
+      mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);
+    } else {
+      setMateiStatus('Răspunsul vocal a fost oprit.');
     }
   };
   const startMateiRecognition = () => {
@@ -396,7 +411,7 @@ export default function App() {
           </View>
         </Panel>
         {mateiBusy&&<Text style={s.muted}>Prințesa pregătește răspunsul…</Text>}
-        <Button title="Oprește vocea Prințesei" kind="secondary" onPress={()=>Speech.stop()}/>
+        <Button title="Oprește vocea Prințesei" kind="secondary" onPress={interruptMateiSpeech}/>
       </>}
       {tab==='tickets'&&<>
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
