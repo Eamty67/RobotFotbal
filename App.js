@@ -143,7 +143,7 @@ export default function App() {
 
   const today = todayISO();
   const todays = useMemo(()=>fixtures.filter(x=>x.date===today),[fixtures,today]);
-  const nextDays = useMemo(()=>fixtures.filter(x=>x.date>=today),[fixtures,today]);
+  const nextDays = useMemo(()=>{const end=new Date(today+'T12:00:00');end.setDate(end.getDate()+7);const endISO=end.getFullYear()+'-'+String(end.getMonth()+1).padStart(2,'0')+'-'+String(end.getDate()).padStart(2,'0');return fixtures.filter(x=>x.date>=today&&x.date<=endISO);},[fixtures,today]);
   const filtered = useMemo(()=>{
     const q=search.toLowerCase();
     return nextDays.filter(x=>!q || [x.home,x.away,x.competition].some(v=>clean(v).toLowerCase().includes(q)));
