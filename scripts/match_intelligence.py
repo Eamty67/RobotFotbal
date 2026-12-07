@@ -264,6 +264,7 @@ def market_index(odds, fixture):
 def market_matches(code,name,selection):
     name=name.casefold(); selection=selection.casefold()
     combined=name+" "+selection
+    if any(term in combined for term in ("handicap","spread","correct score","exact score","winning margin")): return False
     if code=="1X2": return any(x in name for x in ("match winner","1x2","fulltime result","full time result"))
     if code=="DOUBLE_CHANCE": return "double chance" in name
     if code=="DRAW_NO_BET": return "draw no bet" in name
