@@ -38,5 +38,6 @@ jobs:
             echo "No data changes"
           else
             git commit -m "Refresh raw football fixtures, results and odds"
+            git pull --rebase origin rebuild/statistical-calculator-no-ai-2026-12-07
             git push origin rebuild/statistical-calculator-no-ai-2026-12-07
           fi
