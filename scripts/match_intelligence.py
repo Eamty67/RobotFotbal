@@ -342,9 +342,9 @@ def main():
           "injuries":{"status":"waiting_for_provider_injury_feed","items":[]},
           "updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat()
         }
-    # Keep within the free API quota: at most 17 API calls per run (68/day on a 6-hour schedule).
+    # Keep within the 100-request free daily quota: up to 37 API calls per daily run; the collector uses about 9 more.
     if KEY and fixtures:
-        api_meta={"enabled":True,"calls":0,"teamStatsUpdated":0,"playerStatsUpdated":0,"injuryBatches":0}
+        api_meta={"enabled":True,"calls":0,"teamStatsUpdated":0,"playerStatsUpdated":0,"predictionsUpdated":0,"injuryBatches":0}
         now=datetime.datetime.now(datetime.timezone.utc)
         slot=now.hour//6
         team_map={}
@@ -458,6 +458,7 @@ def main():
                             "teams":row.get("teams") or {},
                             "updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat()
                         }
+                        api_meta["predictionsUpdated"]+=1
                 except Exception as e: print("fixture prediction unavailable",f.get("home"),f.get("away"),str(e))
         # Injury/suspension feed supports batching up to 20 fixture IDs.
         ids=[str(f.get("fixtureId")) for f in fixtures if f.get("fixtureId")]
