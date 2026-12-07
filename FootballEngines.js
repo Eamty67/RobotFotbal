@@ -12,7 +12,7 @@ async function readJson(url,headers={}){
 const list=x=>Array.isArray(x)?x:[];
 const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
 const sameTeam=(a,b)=>{const x=clean(a),y=clean(b);return !!x&&!!y&&(x===y||x.includes(y)||y.includes(x));};
-const fixtureTeams=f=>{const t=list(f?.teams);return {home:t.find(x=>x.home)?.team?.name||f?.home_team||'',away:t.find(x=>!x.home)?.team?.name||f?.away_team||''};};
+const fixtureTeams=f=>({home:f?.teams?.home?.name||f?.home_team||'',away:f?.teams?.away?.name||f?.away_team||''});
 const goals=f=>({home:Number(f?.goals?.home??f?.score?.fulltime?.home),away:Number(f?.goals?.away??f?.score?.fulltime?.away),date:f?.fixture?.date||f?.starting_at||''});
 function summarizeFixtures(fixtures,teamName,homeOnly=false){
  const rows=list(fixtures).filter(f=>{const t=fixtureTeams(f);return t.home&&t.away;}).map(f=>{const t=fixtureTeams(f),g=goals(f),isHome=sameTeam(t.home,teamName);return {...t,...g,isHome,played:Number.isFinite(g.home)&&Number.isFinite(g.away)};}).filter(f=>f.played).slice(0,5);
