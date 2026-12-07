@@ -103,11 +103,9 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
     if(code==='1X')return table?.['1X']??(isHT?sum(table?.home,table?.draw):null);
     if(code==='12')return table?.['12']??(isHT?sum(table?.home,table?.away):null);
     if(code==='X2')return table?.['X2']??(isHT?sum(table?.draw,table?.away):null);
-    if(isHT&&table){
-      if(/home.*draw|gazd.*egal/.test(s))return sum(table.home,table.draw);
-      if(/draw.*away|egal.*oaspet/.test(s))return sum(table.draw,table.away);
-      if(/home.*away|gazd.*oaspet/.test(s))return sum(table.home,table.away);
-    }
+    if(/home.*draw|gazd.*egal/.test(s))return isHT?sum(table?.home,table?.draw):model.doubleChance?.['1X']??null;
+    if(/draw.*away|egal.*oaspet/.test(s))return isHT?sum(table?.draw,table?.away):model.doubleChance?.['X2']??null;
+    if(/home.*away|gazd.*oaspet/.test(s))return isHT?sum(table?.home,table?.away):model.doubleChance?.['12']??null;
     return null;
   }
 
