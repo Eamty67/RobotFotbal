@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as Speech from 'expo-speech';
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from 'expo-speech-recognition';
+const {isForbiddenMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket}=require('./src/marketRules.cjs');
 
 const BASE='https://therundown.io/api/v2';
 const BOOKS='19,22,23';
@@ -12,8 +13,6 @@ const MIN_ODD=1.10;
 const MAX_ODD=1.50;
 const MAX_LEGS=30;
 const MAX_MATCH_APPEARANCES=2;
-const ALLOWED_GOAL_RANGES=new Set(['1-3','1-4','1-5','2-4','2-5','2-6','3-5','3-6']);
-function isAllowedGoalInterval(outcome,line,market){const text=String(outcome||'')+' '+String(line??'')+' '+String(market||'');const match=text.match(/(?:^|\D)(\d{1,2})\s*[-–]\s*(\d{1,2})(?:\D|$)/);if(!match)return !isIntervalMarket(market,outcome,line);const lo=Number(match[1]),hi=Number(match[2]);return ALLOWED_GOAL_RANGES.has(lo+'-'+hi);}
 const EUROPE_TOP_LEAGUES=[
  /\b(epl|english premier league)\b|england.*(premier league|epl)/,
  /\b(la liga|laliga|esp1)\b|spain.*(la liga|primera division)/,
@@ -75,10 +74,7 @@ function isEuropeFootballSport(s){
  const country=EUROPE_COUNTRIES.some(x=>new RegExp('(^|[^a-z])'+x.replace(/ /g,'\\s+')+'([^a-z]|$)','i').test(n));
  return soccer&&country;
 }
-const BAD=['handicap','spread','correct score','exact score','futures','outright'];
-const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal range','goal interval','goals interval','goal band','goal bands','goal ranges','total goals range','total goal range','goals scored range','both teams','btts','gg','team total','first half','second half','half time','halftime','half-time','1st half','2nd half','first period','second period','over 2.5','3+','three or more','btts or','both teams to score or','corner','corners','booking','bookings','yellow card','red card','total cards','cards'];
 const norm=x=>String(x||'').toLowerCase();
-function isForbiddenMarket(market,outcome='',marketId){const value=norm(String(market||'')+' '+String(outcome||''));return String(marketId??'')==='2'||BAD.some(word=>value.includes(word))||/\b(asian|european)\s+(line|spread)\b/.test(value);}
 const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1',STORE_MANUAL_TICKETS='manual_tickets_v1';
 const STORE_DAILY_SCAN='daily_scan_cache_v1',STORE_DAILY_CATALOG='daily_catalog_cache_v1';
 const localDayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -97,9 +93,6 @@ function isTicketExpired(ticket,now=Date.now()){const expiry=ticketExpiryTime(ti
 function cleanExpiredTickets(list){const now=Date.now();return arr(list).filter(t=>!isTicketExpired(t,now));}
 function cleanExpiredManualTickets(list){const now=Date.now();return [0,1].map(i=>{const legs=arr(list?.[i]);return isTicketExpired({legs},now)?[]:legs;});}
 function pruneMatches(matches,tickets){return [...new Map(arr(matches).filter(e=>e&&eventMarketRows(e,{includeAll:true,allowAnyOdds:true}).length>0).map(e=>[String(e.event_id??e.id),e])).values()];}
-function isGoalRangeOutcome(outcome,line=''){const s=String(outcome||'')+' '+String(line??'');return /(?:^|\D)([1-3])\s*[-–]\s*([3-6])(?:\D|$)/.test(s);}
-function isIntervalMarket(market,outcome='',line=''){return /(goal.?range|goal.?interval|goals.?range|goals.?interval|goal.?band|total.?goals.?range|total.?goal.?range|goals.?scored.?range|exact.?goals.?range)/i.test(String(market||''))||isGoalRangeOutcome(outcome,line);}
-function isHighOverUnder(outcome,line,market){const n=norm(String(market||'')+' '+String(outcome||''));if(!/(total|over|under|goals|team total)/.test(n))return false;const raw=String(line??'')||((String(outcome||'').match(/(?:over|under)\s*(\d+(?:[.,]\d+)?)/i)||[])[1]||'');const value=Number(String(raw).replace(',','.').match(/\d+(?:\.\d+)?/)?.[0]);return Number.isFinite(value)&&value>=10.5;}
 function marketCategory(market){const n=norm(market);if(/double chance/.test(n))return 'ȘANSE DUBLE';if(/both teams|btts|gg/.test(n))return 'AMBELE ECHIPE MARCHEAZĂ';if(/half|halftime|half-time|first period|second period|1st half|2nd half/.test(n))return 'REPRIZE';if(/total|goal|over|under|range|interval|team total/.test(n))return 'TOTALURI ȘI INTERVALE DE GOLURI';if(/moneyline|winner|1x2|match result/.test(n))return 'REZULTAT MECI';return 'ALTE PIEȚE';}
 function eventMarketStats(e){const rows=eventMarketRows(e);return {marketCount:new Set(rows.map(r=>r.market)).size,selectionCount:rows.length};}
 function expectedOutcomes(market){const n=norm(market);if(/double chance/.test(n))return null;if(/1x2|match result|three way|3-way|moneyline|winner|half.?time result|halftime result|full.?time result|first half result|second half result/.test(n))return 3;if(/both teams|btts|gg/.test(n))return 2;if(/total|over.?under|team total|over 2\.5|3\+|three or more/.test(n))return 2;return null;}
@@ -156,7 +149,7 @@ function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.incl
 const arr=x=>Array.isArray(x)?x:[];
 const fmtDate=d=>d.toISOString().slice(0,10);
 function marketName(m){return m.name||m.market_name||m.description||m.label||('Market '+(m.market_id??m.id??'?'));}
-function eligible(m){const n=norm(marketName(m));return !!n&&!BAD.some(w=>n.includes(w));}
+function eligible(m){return isEligibleMarket(marketName(m),m?.market_id??m?.id);}
 function dec(price){if(price===null||price===undefined)return null;const p=Number(price);if(!Number.isFinite(p)||p===0||p===0.0001)return null;if(Math.abs(p)>=100)return p>0?1+p/100:1+100/Math.abs(p);if(p>1)return p;return p>0?1+100/p:null;}
 function collectPicks(events){
  const out=[];
