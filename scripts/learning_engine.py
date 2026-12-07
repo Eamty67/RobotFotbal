@@ -4,6 +4,7 @@ import json
 import math
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from match_intelligence import normalize_team
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=ROOT/"data"
@@ -37,7 +38,7 @@ def _settle_one(previous,results,samples,seen):
         parts=str(fixture_key).split("|",2)
         if len(parts)!=3: continue
         date,home,away=parts
-        result=results.get((date,home.casefold(),away.casefold()))
+        result=results.get((date,normalize_team(home),normalize_team(away)))
         if not result: continue
         hg=number(result.get("homeGoals")); ag=number(result.get("awayGoals"))
         if hg is None or ag is None: continue
@@ -202,7 +203,7 @@ def main():
     seen={x.get("fixture","")+"|"+x.get("family","") for x in samples}
     results={}
     for row in data.get("results",[]):
-        results[(str(row.get("date","")),(row.get("home") or "").casefold(),(row.get("away") or "").casefold())]=row
+        results[(str(row.get("date","")),normalize_team(row.get("home")) or "",normalize_team(row.get("away")) or "")]=row
     added=_settle_one(data.get("previousMatchIntelligence") or {},results,samples,seen)
     samples=samples[-MAX_SAMPLES:]
     calibration=build_calibration(samples)
