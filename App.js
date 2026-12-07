@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as Speech from 'expo-speech';
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from 'expo-speech-recognition';
-const {isForbiddenMarket,isIntervalMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket}=require('./src/marketRules.cjs');
+const {isForbiddenMarket,isIntervalMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket,isCoreFallbackMarket}=require('./src/marketRules.cjs');
 const {matchFixtureToEvent,getModelProbability,getApiFootballProbability}=require('./src/footballFeed.cjs');
 const {scoreInfo,settlePick}=require('./src/settlement.cjs');
 
@@ -424,6 +424,7 @@ export default function App(){
    let marketCatalog=responseList({markets},'markets');
    if(!marketCatalog.length){const mc=await request('/markets');marketCatalog=responseList(mc,'markets');setMarkets(marketCatalog);}
    const globalMarketIds=[...new Set(marketCatalog.filter(m=>!isForbiddenMarket(marketName(m),'',m.market_id??m.id)).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\d+$/.test(x)))];
+   const coreMarketIds=[...new Set(marketCatalog.filter(m=>isCoreFallbackMarket(marketName(m),m.market_id??m.id)).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\d+$/.test(x)))];
    const found=new Map();
    for(let i=0;i<soccerSports.length;i++){
     const sp=soccerSports[i],sid=sp.sport_id??sp.id;
@@ -438,7 +439,7 @@ export default function App(){
     }catch(catalogError){
      setStatus('Catalogul zilnic de piețe nu este disponibil pentru '+sportLabel(sp)+': '+catalogError.message);
     }
-    if(!availableIds.length)availableIds=globalMarketIds.filter(x=>x!=='2');
+    if(!availableIds.length)availableIds=coreMarketIds;
     if(!availableIds.length)availableIds=['1','3','41','42','43'];
     const mergedEvents=new Map();
     for(let offset=0;offset<availableIds.length;offset+=12){
@@ -608,6 +609,7 @@ export default function App(){
    try{
     const eligibleMarkets=markets.filter(eligible);
     const eligibleIds=[...new Set(eligibleMarkets.map(m=>Number(m.market_id??m.id)).filter(n=>Number.isInteger(n)&&n>0))];
+    const fallbackIds=[...new Set(eligibleMarkets.filter(m=>isCoreFallbackMarket(marketName(m),m.market_id??m.id)).map(m=>String(m.market_id??m.id)).filter(x=>/^\d+$/.test(x)))];
     setCatalogCount(markets.length);setEligibleCount(eligibleIds.length);
     if(!eligibleIds.length)throw new Error('Catalogul nu conține ID-uri valide pentru piețele cerute. Verifică /markets și numele piețelor.');
     const eligibleIdSet=new Set(eligibleIds.map(String));
@@ -661,7 +663,7 @@ export default function App(){
      }catch(catalogError){
       setStatus('Catalogul pe zi nu a putut fi citit pentru '+sportLabel(task.sp)+': '+catalogError.message+' · folosesc ID-urile eligibile globale.');
      }
-     if(!availableIds.length)availableIds=eligibleIds.map(String);
+     if(!availableIds.length)availableIds=fallbackIds;
      const batches=[];
      for(let i=0;i<availableIds.length;i+=12)batches.push(availableIds.slice(i,i+12));
      for(let bi=0;bi<batches.length;bi++){
