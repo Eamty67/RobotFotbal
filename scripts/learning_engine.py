@@ -2,7 +2,7 @@
 """Evaluate prior match predictions and calibrate future probabilities from settled results."""
 import json
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -119,7 +119,12 @@ def _settle_one(previous,results,samples,seen):
 def build_calibration(samples):
     buckets={}
     family_brier={}
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=365)).date()
     for sample in samples:
+        try:
+            if datetime.fromisoformat(str(sample.get("date",""))).date()<cutoff: continue
+        except Exception:
+            continue
         family=sample["family"]; p=float(sample["p"]); hit=int(sample["hit"])
         bucket=str(min(9,max(0,int(p*10))))
         item=buckets.setdefault(family,{}).setdefault(bucket,{"n":0,"predicted":0.0,"hits":0,"brier":0.0})
