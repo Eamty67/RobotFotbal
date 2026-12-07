@@ -48,7 +48,7 @@ TEAM_ALIASES={
     "bayern":"bayern munich","atletico":"atletico madrid",
     "atleti":"atletico madrid","wolves":"wolverhampton",
     "wolverhampton wanderers":"wolverhampton","newcastle utd":"newcastle united",
-    "athletic club":"athletic bilbao","ac milan":"milan","as roma":"roma",
+    "athletic club":"athletic bilbao","athletic":"athletic bilbao","espanyol barcelona":"espanyol","sporting lisbon":"sporting","psv eindhoven":"psv","ac milan":"milan","as roma":"roma",
     "ssc napoli":"napoli","bayer leverkusen":"leverkusen",
     "borussia dortmund":"dortmund","sevilla fc":"sevilla",
     "malaga cf":"malaga","rcd espanyol":"espanyol",
