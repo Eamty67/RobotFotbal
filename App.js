@@ -309,6 +309,39 @@ export default function App(){
    setFootballFeedStatus('Feed statistic indisponibil: '+e.message);return null;
   }
  };
+ const enrichWithDevicePredictions=async(events)=>{
+  if(!footballKey.trim())return arr(events);
+  const usageKey='api_football_prediction_usage_'+localDayKey();
+  const cacheKey='api_football_prediction_cache_v1';
+  let cache={},used=Number(await AsyncStorage.getItem(usageKey)||0);
+  try{cache=JSON.parse(await AsyncStorage.getItem(cacheKey)||'{}')||{};}catch{}
+  const output=arr(events).map(e=>({...e}));
+  const missing=output.filter(e=>e.footballFixtureId&&!e.matchIntelligence?.apiFootballPrediction&&!cache[String(e.footballFixtureId)]?.prediction);
+  let remaining=Math.max(0,10-used),updated=0;
+  for(const event of output){
+   const id=String(event.footballFixtureId||'');
+   if(!id)continue;
+   let prediction=event.matchIntelligence?.apiFootballPrediction||cache[id]?.prediction||null;
+   if(!prediction&&remaining>0){
+    try{
+     const response=await fetch('https://v3.football.api-sports.io/predictions?fixture='+encodeURIComponent(id),{headers:{'x-apisports-key':footballKey.trim(),'Accept':'application/json'}});
+     const body=await response.json();
+     if(!response.ok||Object.keys(body.errors||{}).length)throw new Error(JSON.stringify(body.errors||('HTTP '+response.status)));
+     const row=body.response?.[0];
+     if(row){
+      prediction={predictions:row.predictions||{},comparison:row.comparison||{},teams:row.teams||{},updatedAt:new Date().toISOString()};
+      cache[id]={savedAt:new Date().toISOString(),prediction};used++;remaining--;updated++;
+      await AsyncStorage.setItem(cacheKey,JSON.stringify(cache));
+      await AsyncStorage.setItem(usageKey,String(used));
+     }
+    }catch(e){setFootballStatus('Predicția API-Football nu a putut fi încărcată pentru '+(event.match||id)+': '+e.message);if(/429|rate limit/i.test(String(e.message)))break;}
+   }
+   if(prediction)event.matchIntelligence={...(event.matchIntelligence||{}),apiFootballPrediction:prediction};
+  }
+  if(updated)setFootballStatus('API-Football a completat '+updated+' predicții noi. Limită locală de siguranță: 10 solicitări/zi; folosite '+used+'.');
+  else if(missing.length&&remaining===0)setFootballStatus('Limita locală zilnică de predicții API-Football a fost atinsă (10/zi). Modelul statistic local rămâne disponibil.');
+  return output;
+ };
  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiVoiceStatus('Te ascult…');});
  useSpeechRecognitionEvent('end',()=>setMateiListening(false));
  useSpeechRecognitionEvent('error',event=>{setMateiListening(false);setMateiVoiceStatus('Microfon: '+(event.message||event.error||'recunoașterea vocală nu este disponibilă.'));});
