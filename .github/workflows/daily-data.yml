@@ -1,9 +1,10 @@
-name: Daily AI football scan and learning
+name: Daily AI football scan and match intelligence
 on:
   push:
-    branches: [AI-Hub]
+    branches: [rebuild/AI-Hub-intelligence-2026-12-07]
     paths:
       - 'scripts/ai_engine.py'
+      - 'scripts/match_intelligence.py'
       - '.github/workflows/daily-data.yml'
   schedule:
     - cron: '17 3 * * *'
@@ -13,23 +14,28 @@ permissions:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: AI-Hub
+          ref: rebuild/AI-Hub-intelligence-2026-12-07
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate collector syntax
-        run: python -m py_compile scripts/ai_engine.py
-      - name: Collect public and free-tier provider data, evaluate yesterday and build today's ticket
+      - name: Validate collectors and model
+        run: python -m py_compile scripts/ai_engine.py scripts/match_intelligence.py
+      - name: Collect fixtures, results and real provider odds
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
           THERUNDOWN_API_KEY: ${{ secrets.THERUNDOWN_API_KEY }}
         run: python scripts/ai_engine.py
-      - name: Commit daily data and learning history
+      - name: Calculate form, Dixon-Coles probabilities and match intelligence
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
+        run: python scripts/match_intelligence.py
+      - name: Commit refreshed data and model history
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -37,6 +43,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No data changes"
           else
-            git commit -m "Daily AI football scan, ticket and learning update"
-            git push origin AI-Hub
+            git commit -m "Daily football data, match intelligence and model refresh"
+            git push origin rebuild/AI-Hub-intelligence-2026-12-07
           fi
