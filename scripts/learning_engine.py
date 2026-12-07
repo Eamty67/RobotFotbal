@@ -117,6 +117,10 @@ def _settle_one(previous,results,samples,seen):
         added+=len(samples)-before
     return added
 
+def _sample_date(sample):
+    try:return datetime.fromisoformat(str(sample.get("date",""))).date()
+    except Exception:return datetime.min.date()
+
 def build_calibration(samples):
     buckets={}
     family_brier={}
@@ -207,12 +211,13 @@ def main():
     for row in data.get("results",[]):
         results[(str(row.get("date","")),normalize_team(row.get("home")) or "",normalize_team(row.get("away")) or "")]=row
     added=_settle_one(data.get("previousMatchIntelligence") or {},results,samples,seen)
-    samples=samples[-MAX_SAMPLES:]
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=365)).date()
+    samples=[x for x in samples if _sample_date(x)>=cutoff][-MAX_SAMPLES:]
     calibration=build_calibration(samples)
     for item in data.get("matchIntelligence",{}).values():
         model=item.get("model")
         if model:item["model"]=apply_model_calibration(model,calibration)
-    data["modelLearning"]={"newSamples":added,"totalSamples":len(samples),
+    data["modelLearning"]={"newSamples":added,"totalSamples":calibration["sampleCount"],
        "calibratedBins":sum(1 for bins in calibration["bins"].values() for x in bins.values() if x.get("usable")),
        "minimumBinSamples":MIN_BIN_SAMPLES,"brierScores":calibration.get("scores",{}),
        "updatedAt":calibration["updatedAt"]}
