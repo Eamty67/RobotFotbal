@@ -474,6 +474,10 @@ export default function App(){
   if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
   lastApiRequestAt=Date.now();
   const response=await fetch(BASE+path,{headers:{'X-TheRundown-Key':key.trim(),'Accept':'application/json'}});
+  const quotaRemaining=Number(response.headers?.get?.('X-Datapoints-Remaining'));
+  const quotaLimit=Number(response.headers?.get?.('X-Datapoints-Limit'));
+  const quotaUsed=Number(response.headers?.get?.('X-Datapoints-Used'));
+  if(Number.isFinite(quotaRemaining))await AsyncStorage.setItem(STORE_RUNDOWN_QUOTA,JSON.stringify({remaining:quotaRemaining,limit:Number.isFinite(quotaLimit)?quotaLimit:null,used:Number.isFinite(quotaUsed)?quotaUsed:null,utcDay:new Date().toISOString().slice(0,10),updatedAt:new Date().toISOString()}));
   const body=await response.text();
   if(response.status===429){
    const header=response.headers?.get?.('Retry-After');
@@ -531,6 +535,7 @@ export default function App(){
      const batch=availableIds.slice(offset,offset+12);
      const path='/sports/'+encodeURIComponent(String(sid))+'/events/'+date+'?market_ids='+encodeURIComponent(batch.join(','))+'&affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=true&hide_closed=true';
      const data=await request(path);
+     try{const q=JSON.parse(await AsyncStorage.getItem(STORE_RUNDOWN_QUOTA)||'{}');if(q.utcDay===new Date().toISOString().slice(0,10)&&Number.isFinite(Number(q.remaining))&&Number(q.remaining)<500){quotaExhausted=true;setStatus('Scanare oprită preventiv: '+q.remaining+' puncte TheRundown rămase azi.');}}catch{}
      for(const ev of extractEvents(data)){
       const teams=eventTeams(ev);
       const hay=(teams.home+' '+teams.away).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ');
@@ -735,13 +740,15 @@ export default function App(){
       }
      }
     }
-    const allEvents=new Map();let calls=0,marketCatalogCalls=0,marketsRequested=0;
+    const allEvents=new Map();let calls=0,marketCatalogCalls=0,marketsRequested=0,quotaExhausted=false;
     for(let ti=0;ti<tasks.length;ti++){
+     if(quotaExhausted)break;
      const task=tasks[ti],sid=task.sp.sport_id??task.sp.id;
      setProgress('Catalog piețe: '+sportLabel(task.sp)+' · '+task.date+' · '+(ti+1)+'/'+tasks.length);
      let availableIds=[];
      try{
       const catalog=await request('/sports/'+sid+'/markets/'+task.date);
+      try{const q=JSON.parse(await AsyncStorage.getItem(STORE_RUNDOWN_QUOTA)||'{}');if(q.utcDay===new Date().toISOString().slice(0,10)&&Number.isFinite(Number(q.remaining))&&Number(q.remaining)<500){quotaExhausted=true;setStatus('Scanare oprită preventiv: '+q.remaining+' puncte TheRundown rămase azi.');}}catch{}
       let defs=responseList(catalog,'markets');if(!defs.length)defs=responseList(catalog,'market_definitions');
       availableIds=[...new Set(defs.map(m=>String(m.market_id??m.id??'')).filter(id=>eligibleIdSet.has(id)))];
       marketCatalogCalls++;
