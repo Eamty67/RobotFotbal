@@ -19,6 +19,11 @@ def get_json(url, headers=None, timeout=25):
 def get_text(url):
     req=urllib.request.Request(url,headers={"User-Agent":UA})
     with urllib.request.urlopen(req,timeout=25) as r: return r.read().decode("utf-8-sig")
+def is_forbidden_market(name, market_id=None):
+    text=str(name or "").casefold()
+    return str(market_id or "")=="2" or any(term in text for term in
+        ("handicap","spread","correct score","exact score","winning margin"))
+
 def safe_float(x):
     try: return float(str(x).replace(",", "."))
     except Exception: return None
@@ -96,6 +101,7 @@ def fetch_api_football():
           home=(teams.get("home") or {}).get("name"); away=(teams.get("away") or {}).get("name")
           for book in row.get("bookmakers",[]):
             for market in book.get("bets",[]):
+              if is_forbidden_market(market.get("name")): continue
               for value in market.get("values",[]):
                 odd=safe_float(value.get("odd"))
                 if odd and odd>1:
@@ -143,7 +149,7 @@ def fetch_therundown():
           for definition in definitions:
             market_name=str(definition.get("name") or definition.get("market_name") or "").casefold()
             market_id=definition.get("id") or definition.get("market_id")
-            if market_id is None: continue
+            if market_id is None or is_forbidden_market(market_name,market_id): continue
             market_id=str(market_id)
             if market_id not in all_market_ids: all_market_ids.append(market_id)
             if ("goal" in market_name or "total" in market_name) and any(x in market_name for x in ("range","interval","between")):
@@ -204,6 +210,7 @@ def fetch_therundown():
             for market in ev.get("markets",[]):
               market_id=int(market.get("market_id") or 0)
               market_name=market.get("name") or ("moneyline" if market_id==1 else "total")
+              if is_forbidden_market(market_name,market_id): continue
               for participant in market.get("participants",[]):
                 participant_name=(participant.get("name") or participant.get("participant_name") or "").strip()
                 for line in participant.get("lines",[]) or [{}]:
