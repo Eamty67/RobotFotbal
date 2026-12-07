@@ -13,8 +13,6 @@
     "expo-status-bar": "~3.0.9",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "expo-speech": "~14.0.8",
-    "expo-speech-recognition": "sdk-54",
     "expo-secure-store": "~15.0.7"
   },
   "devDependencies": {
