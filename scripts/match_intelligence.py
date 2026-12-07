@@ -263,7 +263,7 @@ def goal_model(home,away,results,competition,contexts):
     sph,spd,spa,sbtts,sh_totals,sh_home_goals,sh_away_goals=_matrix_result(second)
     sh_total_probs={str(line):{"over":sum(p for total,p in sh_totals.items() if total>line),
                                "under":sum(p for total,p in sh_totals.items() if total<line)}
-                    for line in (0.5,1.5,2.5)}
+                    for line in (0.5,1.5,2.5,3.5)}
     htft={f"{ht}/{ft}":0.0 for ht in ("1","X","2") for ft in ("1","X","2")}
     for hh,row in enumerate(first):
         for ha,p_half in enumerate(row):
