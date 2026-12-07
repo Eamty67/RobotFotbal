@@ -428,7 +428,7 @@ export default function App(){
      setStatus('Meci găsit. Nu am putut încărca toate piețele; afișez cotele returnate la căutarea meciului. '+detailError.message);
     }
     fullEvent=enrichEventsWithFeed([fullEvent],feed)[0]||fullEvent;
-    fullEvent=(await enrichWithDevicePredictions([fullEvent]))[0]||fullEvent;
+    fullEvent=(await prepareEventsWithoutPredictions([fullEvent]))[0]||fullEvent;
     const rows=eventMarketRows(fullEvent,{includeAll:true,allowAnyOdds:true});
     detailed.push({event:fullEvent,score:tokens.length,teams:eventTeams(fullEvent),rowsCount:rows.length});
    }
@@ -481,7 +481,7 @@ export default function App(){
     setBusy(true);setProgress('Folosesc scanarea zilnică salvată. Nu apelez TheRundown…');
     try{
      const feed=await loadFootballFeed(false);
-     const cachedEvents=await enrichWithDevicePredictions(enrichEventsWithFeed(dailyCache.events,feed));
+     const cachedEvents=await prepareEventsWithoutPredictions(enrichEventsWithFeed(dailyCache.events,feed));
      setSports(dailyCache.sports||[]);setMarkets(dailyCache.markets||[]);
      setCatalogCount(arr(dailyCache.markets).length);setEligibleCount(arr(dailyCache.markets).filter(eligible).length);
      const visible=cachedEvents.filter(e=>eventMarketRows(e).length>0);
@@ -580,7 +580,7 @@ export default function App(){
     }
     const ev=[...allEvents.values()];
     const feed=await loadFootballFeed(false);
-    const enrichedEvents=await enrichWithDevicePredictions(enrichEventsWithFeed(ev,feed));
+    const enrichedEvents=await prepareEventsWithoutPredictions(enrichEventsWithFeed(ev,feed));
     const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,events:enrichedEvents,stats:{competitions:soccer.length,calendarTasks:tasks.length,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
     await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(dailySnapshot));
     const picks=collectPicks(enrichedEvents);
