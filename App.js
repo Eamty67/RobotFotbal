@@ -477,7 +477,7 @@ export default function App(){
      setStatus('Catalogul zilnic de piețe nu este disponibil pentru '+sportLabel(sp)+': '+catalogError.message);
     }
     if(!availableIds.length)availableIds=coreMarketIds;
-    if(!availableIds.length)availableIds=['1','3','41','42','43'];
+    if(!availableIds.length)throw new Error('Nu am putut încărca un catalog de piețe eligibile. Nu folosesc ID-uri presupuse care ar putea reprezenta handicap.');
     const mergedEvents=new Map();
     for(let offset=0;offset<availableIds.length;offset+=12){
      const batch=availableIds.slice(offset,offset+12);
@@ -701,6 +701,7 @@ export default function App(){
       setStatus('Catalogul pe zi nu a putut fi citit pentru '+sportLabel(task.sp)+': '+catalogError.message+' · folosesc ID-urile eligibile globale.');
      }
      if(!availableIds.length)availableIds=fallbackIds;
+     if(!availableIds.length){setStatus('Nu există piețe eligibile disponibile pentru '+sportLabel(task.sp)+' · '+task.date+'.');continue;}
      const batches=[];
      for(let i=0;i<availableIds.length;i+=12)batches.push(availableIds.slice(i,i+12));
      for(let bi=0;bi<batches.length;bi++){
