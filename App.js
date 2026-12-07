@@ -376,7 +376,7 @@ export default function App(){
   for(const date of dates){
    let fixtures=null;const saved=cache[date],savedAt=Date.parse(saved?.savedAt||'');
    if(saved?.fixtures&&Number.isFinite(savedAt)&&Date.now()-savedAt<6*60*60*1000)fixtures=saved.fixtures;
-   else if(used<7){
+   else if(used<5){
     try{
      const response=await fetch('https://v3.football.api-sports.io/fixtures?date='+encodeURIComponent(date)+'&timezone=UTC',{headers:{'x-apisports-key':footballKey.trim(),'Accept':'application/json'}});
      const body=await response.json();
