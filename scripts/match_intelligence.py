@@ -216,10 +216,13 @@ def goal_model(home,away,results,competition,contexts):
         under=sum(p for total,p in totals.items() if total<line)
         push=max(0.0,1.0-over-under)
         total_goals[str(line)]={"over":over,"under":under,"push":push}
-    intervals={}
-    for item in ALLOWED_GOAL_RANGES:
-        low,high=map(int,item.split("-"))
-        intervals[item]=sum(p for total,p in totals.items() if low<=total<=high)
+    def interval_probs(distribution):
+        values={}
+        for item in ALLOWED_GOAL_RANGES:
+            low,high=map(int,item.split("-"))
+            values[item]=sum(p for total,p in distribution.items() if low<=total<=high)
+        return values
+    intervals=interval_probs(totals)
     share=ctx["halfShare"]
     first=_score_matrix(lh*share,la*share,rho,8)
     second=_score_matrix(lh*(1-share),la*(1-share),rho,8)
@@ -250,9 +253,11 @@ def goal_model(home,away,results,competition,contexts):
       "homeGoals":home_goals,"awayGoals":away_goals,
       "halfTime":{"oneXTwo":{"home":hph,"draw":hpd,"away":hpa},
                   "btts":{"yes":hbtts,"no":1-hbtts},"totalGoals":ht_total_probs,
+                  "goalIntervals":interval_probs(ht_totals),
                   "homeGoals":ht_home_goals,"awayGoals":ht_away_goals},
       "secondHalf":{"oneXTwo":{"home":sph,"draw":spd,"away":spa},
                     "btts":{"yes":sbtts,"no":1-sbtts},"totalGoals":sh_total_probs,
+                    "goalIntervals":interval_probs(sh_totals),
                     "homeGoals":sh_home_goals,"awayGoals":sh_away_goals},
       "halfFullTime":htft,
       "modelContext":{"rho":rho,"halfShare":share,"leagueResults":ctx["sample"],
