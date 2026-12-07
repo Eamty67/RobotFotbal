@@ -9,19 +9,6 @@
     "android": {
       "package": "ro.eamty67.robotfotbal",
       "versionCode": 2
-    },
-    "plugins": [
-      [
-        "expo-speech-recognition",
-        {
-          "microphonePermission": "Permite AI HUB FOTBAL să folosească microfonul pentru conversația vocală cu Matei.",
-          "speechRecognitionPermission": "Permite AI HUB FOTBAL să recunoască comenzile vocale în limba română.",
-          "androidSpeechServicePackages": [
-            "com.google.android.googlequicksearchbox"
-          ]
-        }
-      ],
-      "expo-secure-store"
-    ]
+    }
   }
 }
