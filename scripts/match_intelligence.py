@@ -284,8 +284,8 @@ def market_matches(code,name,selection):
     if code=="EXACT_GOALS": return "exact goals" in name or "total goals exact" in name
     if code=="GOAL_INTERVAL":
         allowed={"1-3","1-4","1-5","2-4","2-5","2-6","3-5","3-6"}
-        ranges={a+"-"+b for a,b in __import__("re").findall(r"(?<!\d)(\d{1,2})\s*[-–]\s*(\d{1,2})(?!\d)",combined)}
-        return (("goal" in name or "total" in name) and any(x in name for x in ("range","interval","between"))) or bool(ranges & allowed)
+        ranges={a+"-"+b for a,b in __import__("re").findall(r"(?<!\d)(\d{1,2})\s*(?:[-–]|to|p[aă]n[aă]\s+la)\s*(\d{1,2})(?!\d)",combined)}
+        return bool(ranges & allowed)
     if code.startswith("CORNERS_TOTAL_"):
         line=code.replace("CORNERS_TOTAL_","").replace("_",".")
         return "corner" in name and any(x in name for x in ("over/under","total")) and line in selection
