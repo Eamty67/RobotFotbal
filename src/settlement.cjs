@@ -66,11 +66,20 @@ function settlePick(pick,event){
       /red card/.test(market)?'redCards':/yellow card/.test(market)?'yellowCards':'cards';
     const valueFor=side=>{
       const row=stats[side]||{};
-      return metric==='cards'?(Number(row.yellowCards)+Number(row.redCards)):
-        Number(row[metric]);
+      if(metric==='cards'){
+        if(row.yellowCards===null||row.yellowCards===undefined){
+          if(row.redCards===null||row.redCards===undefined)return NaN;
+          return Number(row.redCards);
+        }
+        return Number(row.yellowCards)+(row.redCards===null||row.redCards===undefined?0:Number(row.redCards));
+      }
+      const raw=row[metric];
+      return raw===null||raw===undefined?NaN:Number(raw);
     };
     if(/red card/.test(market)&&!/(over|under|peste|sub)/.test(selection)){
-      const yes=valueFor('home')+valueFor('away')>0;
+      const homeRed=valueFor('home'),awayRed=valueFor('away');
+      if(!Number.isFinite(homeRed)||!Number.isFinite(awayRed))return 'pending';
+      const yes=homeRed+awayRed>0;
       return (/no|not/.test(selection)?!yes:yes)?'won':'lost';
     }
     const homeSide=/home|host|gazd/.test(market+' '+selection);
