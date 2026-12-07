@@ -4,9 +4,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as Speech from 'expo-speech';
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from 'expo-speech-recognition';
-const {isForbiddenMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket}=require('./src/marketRules.cjs');
+const {isForbiddenMarket,isIntervalMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket}=require('./src/marketRules.cjs');
+const {matchFixtureToEvent,getModelProbability}=require('./src/footballFeed.cjs');
 
 const BASE='https://therundown.io/api/v2';
+const FOOTBALL_FEED_URL='https://raw.githubusercontent.com/Eamty67/RobotFotbal/rebuild/AI-Hub-intelligence-2026-12-07/data/football-data.json';
 const BOOKS='19,22,23';
 const TICKET_TARGETS=[{min:50,max:100000},{min:50,max:100},{min:40,max:100000},{min:40,max:100000}];
 const MIN_ODD=1.10;
@@ -76,7 +78,7 @@ function isEuropeFootballSport(s){
 }
 const norm=x=>String(x||'').toLowerCase();
 const STORE_TICKETS='saved_tickets_v2',STORE_MATCHES='saved_matches_v2',STORE_API_COOLDOWN='api_cooldown_until_v1',STORE_MANUAL_TICKETS='manual_tickets_v1';
-const STORE_DAILY_SCAN='daily_scan_cache_v1',STORE_DAILY_CATALOG='daily_catalog_cache_v1';
+const STORE_DAILY_SCAN='daily_scan_cache_v1',STORE_DAILY_CATALOG='daily_catalog_cache_v1',STORE_FOOTBALL_FEED='football_feed_cache_v1';
 const localDayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const API_MIN_INTERVAL=1300; // Free tier: max 1 request/sec; throttling is enforced in request().
 let lastApiRequestAt=0;
@@ -270,7 +272,7 @@ function ticketProbability(t){return Number.isFinite(t.chance)?t.chance:arr(t.le
 function ticketSignature(t){return arr(t.legs).map(p=>String(p.eventId)+'|'+String(p.marketId)+'|'+String(p.selection)+'|'+String(p.book)).sort().join('||');}
 function mergeTicketsUnique(list){const map=new Map();for(const t of arr(list)){const k=ticketSignature(t);if(!map.has(k))map.set(k,t);}return cleanExpiredTickets([...map.values()]);}
 export default function App(){
- const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[mateiKey,setMateiKey]=useState(''),[mateiKeySaved,setMateiKeySaved]=useState(false),[mateiMessages,setMateiMessages]=useState([{role:'model',text:'Salut! Eu sunt Matei, asistentul AI HUB FOTBAL. Întreabă-mă despre meciuri, echipe, statistici sau despre aplicație.'}]),[mateiInput,setMateiInput]=useState(''),[mateiListening,setMateiListening]=useState(false),[mateiThinking,setMateiThinking]=useState(false),[mateiVoiceStatus,setMateiVoiceStatus]=useState('Apasă microfonul și vorbește cu mine în română.'),[footballKey,setFootballKey]=useState(''),[footballSaved,setFootballSaved]=useState(false),[footballStatus,setFootballStatus]=useState('Cheia API-Football nu este configurată.'),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('hub'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null),[manualTickets,setManualTickets]=useState([[],[]]),[manualMatchQuery,setManualMatchQuery]=useState(''),[manualMatchDate,setManualMatchDate]=useState(localDayKey()),[manualCalcMatches,setManualCalcMatches]=useState([]),[manualCalcSelectedId,setManualCalcSelectedId]=useState(null),[manualCalcStatus,setManualCalcStatus]=useState('Introdu echipele și data, apoi apasă CAUTĂ MECIUL PE INTERNET.');
+ const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[mateiKey,setMateiKey]=useState(''),[mateiKeySaved,setMateiKeySaved]=useState(false),[mateiMessages,setMateiMessages]=useState([{role:'model',text:'Salut! Eu sunt Matei, asistentul AI HUB FOTBAL. Întreabă-mă despre meciuri, echipe, statistici sau despre aplicație.'}]),[mateiInput,setMateiInput]=useState(''),[mateiListening,setMateiListening]=useState(false),[mateiThinking,setMateiThinking]=useState(false),[mateiVoiceStatus,setMateiVoiceStatus]=useState('Apasă microfonul și vorbește cu mine în română.'),[footballKey,setFootballKey]=useState(''),[footballSaved,setFootballSaved]=useState(false),[footballStatus,setFootballStatus]=useState('Cheia API-Football nu este configurată.'),[footballFeed,setFootballFeed]=useState(null),[footballFeedStatus,setFootballFeedStatus]=useState('Feed-ul statistic nu este încărcat.'),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('hub'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null),[manualTickets,setManualTickets]=useState([[],[]]),[manualMatchQuery,setManualMatchQuery]=useState(''),[manualMatchDate,setManualMatchDate]=useState(localDayKey()),[manualCalcMatches,setManualCalcMatches]=useState([]),[manualCalcSelectedId,setManualCalcSelectedId]=useState(null),[manualCalcStatus,setManualCalcStatus]=useState('Introdu echipele și data, apoi apasă CAUTĂ MECIUL PE INTERNET.');
  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiVoiceStatus('Te ascult…');});
  useSpeechRecognitionEvent('end',()=>setMateiListening(false));
  useSpeechRecognitionEvent('error',event=>{setMateiListening(false);setMateiVoiceStatus('Microfon: '+(event.message||event.error||'recunoașterea vocală nu este disponibilă.'));});
