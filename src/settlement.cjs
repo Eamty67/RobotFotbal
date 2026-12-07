@@ -11,7 +11,7 @@ function scoreInfo(event){
   const halfHome=num(half.home??score.score_home_1st_half??event?.half_time_home??event?.half_score_home);
   const halfAway=num(half.away??score.score_away_1st_half??event?.half_time_away??event?.half_score_away);
   const status=norm(score.event_status||score.status||event?.event_status||event?.status||event?.fixture?.status?.long||event?.fixture?.status?.short||score.event_status_detail||'');
-  return {home,away,halfHome,halfAway,status,
+  return {home,away,halfHome,halfAway,status,stats:event?.apiStats||null,
     final:/\b(ft|aet|pen|final|complete|completed|ended|finished|match finished)\b/.test(status),
     void:/cancel|postpon|void|abandon/.test(status)};
 }
@@ -57,6 +57,34 @@ function settlePick(pick,event){
     if(!Number.isFinite(line))return 'pending';
     if(goals===line)return 'void';
     return (/over|peste/.test(selection)?goals>line:goals<line)?'won':'lost';
+  }
+  if(/corner|card|booking|offside|save/.test(market)){
+    if(isFirstHalf||isSecondHalf)return 'pending';
+    const stats=score.stats;
+    if(!stats?.home||!stats?.away)return 'pending';
+    const metric=/corner/.test(market)?'corners':/offside/.test(market)?'offsides':/save/.test(market)?'saves':
+      /red card/.test(market)?'redCards':/yellow card/.test(market)?'yellowCards':'cards';
+    const valueFor=side=>{
+      const row=stats[side]||{};
+      return metric==='cards'?(Number(row.yellowCards)+Number(row.redCards)):
+        Number(row[metric]);
+    };
+    if(/red card/.test(market)&&!/(over|under|peste|sub)/.test(selection)){
+      const yes=valueFor('home')+valueFor('away')>0;
+      return (/no|not/.test(selection)?!yes:yes)?'won':'lost';
+    }
+    const homeSide=/home|host|gazd/.test(market+' '+selection);
+    const awaySide=/away|visitor|oaspet/.test(market+' '+selection);
+    const homeValue=valueFor('home'),awayValue=valueFor('away');
+    const value=homeSide?homeValue:awaySide?awayValue:homeValue+awayValue;
+    if(!Number.isFinite(value))return 'pending';
+    const lineMatch=selection.match(/(over|under|peste|sub)\s*(\d+(?:[.,]\d+)?)/i);
+    if(lineMatch){
+      const line=Number(lineMatch[2].replace(',','.'));
+      if(value===line)return 'void';
+      return (/(over|peste)/.test(lineMatch[1])?value>line:value<line)?'won':'lost';
+    }
+    return 'pending';
   }
   if(/exact goals|total goals exact/.test(market)){
     const exact=Number((selection.match(/\d+/)||[])[0]);
