@@ -103,11 +103,11 @@ function eventMarketStats(e){const rows=eventMarketRows(e);return {marketCount:n
 function expectedOutcomes(market){const n=norm(market);if(/double chance/.test(n))return null;if(/1x2|match result|three way|3-way|moneyline|winner|half.?time result|halftime result|full.?time result|first half result|second half result/.test(n))return 3;if(/both teams|btts|gg/.test(n))return 2;if(/total|over.?under|team total|over 2\.5|3\+|three or more/.test(n))return 2;return null;}
 function bookmakerName(id){const names={'19':'DraftKings','22':'BetMGM','23':'FanDuel'};return names[String(id)]||('Bookmaker '+String(id||'necunoscut'));}
 function pct(p,digits=2){return Number.isFinite(Number(p))?(Number(p)*100).toFixed(digits)+'%':'indisponibilă';}
-function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
+function eventTeams(e){const ts=listify(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
 function eventMarketRows(ev,options={}){
  const includeAll=options.includeAll===true,allowAnyOdds=options.allowAnyOdds!==false;
  const result=[],teams=eventTeams(ev),model=ev?.matchIntelligence?.model,apiFootballPrediction=ev?.matchIntelligence?.apiFootballPrediction;
- for(const m of arr(ev?.markets)){
+ for(const m of listify(ev?.markets)){
   const market=marketName(m);
   if(isForbiddenMarket(market,'',m.market_id??m.id))continue;
   if(!includeAll&&!eligible({name:market}))continue;
@@ -116,7 +116,7 @@ function eventMarketRows(ev,options={}){
   const groups=new Map();
   for(const p of arr(m.participants)){
    const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
-   const lines=arr(p.lines).length?arr(p.lines):[p];
+   const participantLines=listify(p.lines);const lines=participantLines.length?participantLines:[p];
    for(const ln of lines){
     const line=ln.value??ln.line??p.line??p.value??m.line??'';
     if(isForbiddenMarket(market,outcome,m.market_id??m.id)||!isAllowedGoalInterval(outcome,line,market)||isHighOverUnder(outcome,line,market))continue;
@@ -150,6 +150,7 @@ function eventMarketRows(ev,options={}){
 function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.includes('lost'))return 'lost';if(s.length&&s.every(x=>x==='won'||x==='void'))return s.includes('won')?'won':'void';return 'pending';}
 
 const arr=x=>Array.isArray(x)?x:[];
+const listify=x=>Array.isArray(x)?x:(x&&typeof x==='object'?Object.values(x):[]);
 const fmtDate=d=>d.toISOString().slice(0,10);
 function marketName(m){return m.name||m.market_name||m.description||m.label||('Market '+(m.market_id??m.id??'?'));}
 function eligible(m){return isEligibleMarket(marketName(m),m?.market_id??m?.id);}
@@ -157,10 +158,10 @@ function dec(price){if(price===null||price===undefined)return null;const p=Numbe
 function collectPicks(events){
  const out=[];
  for(const ev of arr(events)){
-  const teams=arr(ev.teams);
+  const teams=listify(ev.teams);
   const home=teams.find(t=>t.is_home===true)?.name||teams.find(t=>t.is_away===false)?.name||ev.home_team||ev.home||'Gazde';
   const away=teams.find(t=>t.is_away===true)?.name||teams.find(t=>t.is_home===false)?.name||ev.away_team||ev.away||'Oaspeți';
-  for(const m of arr(ev.markets)){
+  for(const m of listify(ev.markets)){
    const mid=m.market_id??m.id,mname=marketName(m);
    if(isForbiddenMarket(mname,'',mid)||!eligible({name:mname}))continue;
    const period=String(m.period_name||m.period||'').trim();
@@ -168,7 +169,7 @@ function collectPicks(events){
    const groups=new Map();
    for(const p of arr(m.participants)){
     const outcome=p.name||p.participant_name||p.type||p.designation||'Selecție';
-    const lines=arr(p.lines).length?arr(p.lines):[p];
+    const participantLines=listify(p.lines);const lines=participantLines.length?participantLines:[p];
     for(const ln of lines){
      const line=ln.value??ln.line??p.line??p.value??m.line??'';
      if(isForbiddenMarket(mname,outcome,mid)||!isAllowedGoalInterval(outcome,line,mname)||isHighOverUnder(outcome,line,mname))continue;
