@@ -513,16 +513,17 @@ export default function App(){
    if(!soccerSports.length)throw new Error('Catalogul /sports este gol sau are un format necunoscut. Verifică cheia API și accesul la TheRundown.');
    let marketCatalog=responseList({markets},'markets');
    if(!marketCatalog.length){const mc=await request('/markets');marketCatalog=responseList(mc,'markets');setMarkets(marketCatalog);}
-   const globalMarketIds=[...new Set(marketCatalog.filter(m=>!isForbiddenMarket(marketName(m),'',m.market_id??m.id)).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\d+$/.test(x)))];
    const coreMarketIds=[...new Set(marketCatalog.filter(m=>isCoreFallbackMarket(marketName(m),m.market_id??m.id)).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\d+$/.test(x)))];
-   const found=new Map();
+   const found=new Map();let quotaExhausted=false;
    for(let i=0;i<soccerSports.length;i++){
+    if(quotaExhausted)break;
     const sp=soccerSports[i],sid=sp.sport_id??sp.id;
     if(!sid)continue;
     const progressText='Caut '+tokens.join(' + ')+' · '+date+' · '+sportLabel(sp)+' ('+(i+1)+'/'+soccerSports.length+')';setProgress(progressText);setManualCalcStatus(progressText);
     let availableIds=[];
     try{
      const dailyMarkets=await request('/sports/'+encodeURIComponent(String(sid))+'/markets/'+date);
+     try{const q=JSON.parse(await AsyncStorage.getItem(STORE_RUNDOWN_QUOTA)||'{}');if(q.utcDay===new Date().toISOString().slice(0,10)&&Number.isFinite(Number(q.remaining))&&Number(q.remaining)<500){quotaExhausted=true;setStatus('Căutare oprită preventiv: '+q.remaining+' puncte TheRundown rămase azi.');}}catch{}
      let definitions=responseList(dailyMarkets,'markets');
      if(!definitions.length)definitions=responseList(dailyMarkets,'market_definitions');
      availableIds=[...new Set(definitions.filter(m=>!isForbiddenMarket(marketName(m),'',m.market_id??m.id)).map(m=>String(m.market_id??m.id??'')).filter(x=>/^\d+$/.test(x)))];
@@ -546,8 +547,8 @@ export default function App(){
       const id=String(ev.event_id??ev.id??'');
       if(!id)continue;
       if(!mergedEvents.has(id))mergedEvents.set(id,{...ev,markets:[]});
-      const target=mergedEvents.get(id),known=new Set(arr(target.markets).map(m=>String(m.market_id??m.id)+'|'+String(m.period_name??m.period??'')+'|'+marketName(m)));
-      for(const market of arr(ev.markets)){
+      const target=mergedEvents.get(id),known=new Set(listify(target.markets).map(m=>String(m.market_id??m.id)+'|'+String(m.period_name??m.period??'')+'|'+marketName(m)));
+      for(const market of listify(ev.markets)){
        const mk=String(market.market_id??market.id)+'|'+String(market.period_name??market.period??'')+'|'+marketName(market);
        if(!known.has(mk)){target.markets.push(market);known.add(mk);}
       }
