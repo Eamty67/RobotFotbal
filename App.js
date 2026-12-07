@@ -87,7 +87,7 @@ let lastApiRequestAt=0;
 function eventTime(e){const v=e.event_date||e.start_time||e.event_start||e.date||'';if(!v)return '';if(typeof v==='number'||/^\d{10,13}$/.test(String(v))){const x=Number(v);return new Date(x<1e12?x*1000:x).toISOString();}return String(v);}
 function ticketExpiryTime(ticket){
  const dates=arr(ticket?.legs).map(p=>p?.when||p?.event_date||p?.start_time||'').filter(Boolean).map(v=>{
-  const n=typeof v==='number'||/^\\d{10,13}$/.test(String(v))?Number(v):NaN;
+  const n=typeof v==='number'||/^\d{10,13}$/.test(String(v))?Number(v):NaN;
   const d=Number.isFinite(n)?new Date(n<1e12?n*1000:n):new Date(v);
   return Number.isNaN(d.getTime())?null:d.getTime();
  }).filter(v=>v!==null);
