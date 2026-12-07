@@ -107,7 +107,7 @@ function bookmakerName(id){const names={'19':'DraftKings','22':'BetMGM','23':'Fa
 function pct(p,digits=2){return Number.isFinite(Number(p))?(Number(p)*100).toFixed(digits)+'%':'indisponibilă';}
 function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
 function eventMarketRows(ev,options={}){
- const includeAll=options.includeAll===true,allowAnyOdds=options.allowAnyOdds===true;
+ const includeAll=options.includeAll===true,allowAnyOdds=options.allowAnyOdds!==false;
  const result=[];
  for(const m of arr(ev?.markets)){
   const market=marketName(m);
