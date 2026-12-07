@@ -42,3 +42,18 @@ test('pending, void and null scores are not misclassified as 0-0',()=>{
     event_status:'Match Finished',score:{score_home:1,score_away:0}
   }),'pending');
 });
+
+test('corner, card and red-card markets settle from match statistics',()=>{
+  const e={...event(2,1),apiStats:{home:{corners:5,yellowCards:1,redCards:0},away:{corners:4,yellowCards:1,redCards:1}}};
+  assert.equal(settlePick({market:'Total Corners',selection:'Over 8.5'},e),'won');
+  assert.equal(settlePick({market:'Total Cards',selection:'Under 3.5'},e),'won');
+  assert.equal(settlePick({market:'Red Card',selection:'Yes'},e),'won');
+  assert.equal(settlePick({market:'Home Corners',selection:'Over 5.5'},e),'lost');
+});
+
+test('player goals and shots settle from API-Football player stats',()=>{
+  const e={...event(2,1),apiPlayerStats:{haaland:{name:'Erling Haaland',goals:1,assists:0,shots:4,shotsOnTarget:2,yellowCards:0,redCards:0}}};
+  assert.equal(settlePick({market:'Player To Score',selection:'Erling Haaland'},e),'won');
+  assert.equal(settlePick({market:'Player Shots on Target',selection:'Erling Haaland Over 1.5'},e),'won');
+  assert.equal(settlePick({market:'Player Assists',selection:'Erling Haaland Over 0.5'},e),'lost');
+});
