@@ -6,7 +6,7 @@ const {matchFixtureToEvent}=require('./src/footballFeed.cjs');
 const {analyzeMatch,estimateSelectionProbability}=require('./src/statisticalAnalysis.cjs');
 
 const BASE='https://therundown.io/api/v2';
-const FOOTBALL_FEED_URL='https://raw.githubusercontent.com/Eamty67/RobotFotbal/rebuild/AI-Hub-intelligence-2026-12-07/data/football-data.json';
+const FOOTBALL_FEED_URL='https://raw.githubusercontent.com/Eamty67/RobotFotbal/rebuild/statistical-calculator-no-ai-2026-12-07/data/football-data.json';
 const BOOKS='19,22,23';
 const TICKET_TARGETS=[{min:50,max:100000},{min:50,max:100},{min:40,max:100000},{min:40,max:100000}];
 const MIN_ODD=1.10;
