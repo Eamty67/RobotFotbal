@@ -183,8 +183,8 @@ function settlePick(p,e){
   const yes=h>0&&a>0;return (/no/.test(v)?!yes:yes)?'won':'lost';
  }
  if(/double chance/.test(m)){
-  const selected=v.replace(/[^1x2]/g,'');
-  const valid=selected.includes(result)||(selected==='1x'&&result==='x')||(selected==='x2'&&result==='x')||(selected==='12'&&result!=='x');
+  const has1=/1|home|gazd/.test(v),hasX=/x|draw|tie|remiza/.test(v),has2=/2|away|oaspet/.test(v);
+  const valid=(has1&&hasX&&(result==='1'||result==='x'))||(has1&&has2&&result!=='x')||(hasX&&has2&&(result==='x'||result==='2'));
   return valid?'won':'lost';
  }
  if(/team total|team goals|home goals|away goals/.test(m)){
