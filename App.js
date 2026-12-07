@@ -303,10 +303,10 @@ export default function App(){
    if(!data||typeof data!=='object'||!Array.isArray(data.fixtures))throw new Error('Feed-ul nu conține lista de meciuri.');
    const record={savedAt:new Date().toISOString(),data};
    await AsyncStorage.setItem(STORE_FOOTBALL_FEED,JSON.stringify(record));
-   setFootballFeed(data);setFootballFeedStatus('Feed statistic actualizat '+new Date(data.generatedAt||record.savedAt).toLocaleString()+' · '+data.fixtures.length+' meciuri.');
+   setFootballFeed(data);const learning=data.modelLearning||{};setFootballFeedStatus('Feed statistic actualizat '+new Date(data.intelligenceUpdatedAt||data.generatedAt||record.savedAt).toLocaleString()+' · '+data.fixtures.length+' meciuri · '+Number(learning.totalSamples||0)+' rezultate evaluate · '+Number(learning.calibratedBins||0)+' clase calibrate.');
    return data;
   }catch(e){
-   if(cached?.data){setFootballFeed(cached.data);setFootballFeedStatus('Feed offline; folosesc ultima copie salvată. '+e.message);return cached.data;}
+   if(cached?.data){setFootballFeed(cached.data);const learning=cached.data.modelLearning||{};setFootballFeedStatus('Feed offline; folosesc copia salvată · '+Number(learning.totalSamples||0)+' rezultate evaluate · '+Number(learning.calibratedBins||0)+' clase calibrate. '+e.message);return cached.data;}
    setFootballFeedStatus('Feed statistic indisponibil: '+e.message);return null;
   }
  };
