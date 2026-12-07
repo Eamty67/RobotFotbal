@@ -474,10 +474,11 @@ export default function App(){
   if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
   lastApiRequestAt=Date.now();
   const response=await fetch(BASE+path,{headers:{'X-TheRundown-Key':key.trim(),'Accept':'application/json'}});
-  const quotaRemaining=Number(response.headers?.get?.('X-Datapoints-Remaining'));
-  const quotaLimit=Number(response.headers?.get?.('X-Datapoints-Limit'));
-  const quotaUsed=Number(response.headers?.get?.('X-Datapoints-Used'));
-  if(Number.isFinite(quotaRemaining))await AsyncStorage.setItem(STORE_RUNDOWN_QUOTA,JSON.stringify({remaining:quotaRemaining,limit:Number.isFinite(quotaLimit)?quotaLimit:null,used:Number.isFinite(quotaUsed)?quotaUsed:null,utcDay:new Date().toISOString().slice(0,10),updatedAt:new Date().toISOString()}));
+  const remainingHeader=response.headers?.get?.('X-Datapoints-Remaining'),limitHeader=response.headers?.get?.('X-Datapoints-Limit'),usedHeader=response.headers?.get?.('X-Datapoints-Used');
+  const quotaRemaining=remainingHeader===null||remainingHeader===undefined?NaN:Number(remainingHeader);
+  const quotaLimit=limitHeader===null||limitHeader===undefined?NaN:Number(limitHeader);
+  const quotaUsed=usedHeader===null||usedHeader===undefined?NaN:Number(usedHeader);
+  if(Number.isFinite(quotaRemaining))await AsyncStorage.setItem(STORE_RUNDOWN_QUOTA,JSON.stringify({remaining:quotaRemaining,limit:Number.isFinite(quotaLimit)?quotaLimit:null,used:Number.isFinite(quotaUsed)?quotaUsed:null,period:response.headers?.get?.('X-Datapoints-Period')||null,utcDay:new Date().toISOString().slice(0,10),updatedAt:new Date().toISOString()}));
   const body=await response.text();
   if(response.status===429){
    const header=response.headers?.get?.('Retry-After');
@@ -532,6 +533,7 @@ export default function App(){
     if(!availableIds.length)throw new Error('Nu am putut încărca un catalog de piețe eligibile. Nu folosesc ID-uri presupuse care ar putea reprezenta handicap.');
     const mergedEvents=new Map();
     for(let offset=0;offset<availableIds.length;offset+=12){
+     if(quotaExhausted)break;
      const batch=availableIds.slice(offset,offset+12);
      const path='/sports/'+encodeURIComponent(String(sid))+'/events/'+date+'?market_ids='+encodeURIComponent(batch.join(','))+'&affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=true&hide_closed=true';
      const data=await request(path);
