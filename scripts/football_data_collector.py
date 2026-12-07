@@ -67,7 +67,7 @@ def fetch_open_matchday():
 
 def fetch_api_football():
     key=os.getenv("API_FOOTBALL_KEY") or os.getenv("APISPORTS_KEY")
-    if not key: return [],[],[]
+    if not key: return [],[]
     base="https://v3.football.api-sports.io"
     headers={"x-apisports-key":key}
     q=urllib.parse.urlencode({"from":TODAY.isoformat(),"to":END.isoformat(),"timezone":"Europe/Bucharest"})
