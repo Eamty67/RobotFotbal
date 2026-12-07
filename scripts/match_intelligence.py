@@ -202,8 +202,9 @@ def _matrix_result(matrix):
 
 def goal_model(home,away,results,competition,contexts):
     ctx=contexts.get(competition) or contexts["__GLOBAL__"]
-    home_rates=_team_venue_rates(home,"home",results,competition,ctx["homeAvg"],ctx["awayAvg"])
-    away_rates=_team_venue_rates(away,"away",results,competition,ctx["awayAvg"],ctx["homeAvg"])
+    effective_competition=competition if competition in contexts else None
+    home_rates=_team_venue_rates(home,"home",results,effective_competition,ctx["homeAvg"],ctx["awayAvg"])
+    away_rates=_team_venue_rates(away,"away",results,effective_competition,ctx["awayAvg"],ctx["homeAvg"])
     lh=max(0.20,min(4.0,0.55*(home_rates["attack"]+away_rates["defence"])/2+0.45*ctx["homeAvg"]))
     la=max(0.20,min(4.0,0.55*(away_rates["attack"]+home_rates["defence"])/2+0.45*ctx["awayAvg"]))
     rho=ctx["rho"]
@@ -438,6 +439,26 @@ def main():
                     target=analyses[key]["players"].setdefault(side,{"status":"recent_match_performance","items":[]})
                     target["recentItems"]=list(recent_by_team[tid].values())
                     target["recentStatus"]="last_two_completed_matches"
+        # Independent API-Football Poisson/statistical predictions; rotate the next 20 fixtures to respect the free daily quota.
+        upcoming=sorted([f for f in fixtures if f.get("fixtureId")],key=lambda x:(x.get("date",""),x.get("time","")))
+        if upcoming:
+            start_prediction=(slot*20)%len(upcoming)
+            prediction_batch=[upcoming[(start_prediction+i)%len(upcoming)] for i in range(min(20,len(upcoming)))]
+            for f in prediction_batch:
+                try:
+                    res=api("/predictions",{"fixture":f["fixtureId"]})
+                    api_meta["calls"]+=1
+                    rows=res.get("response") or []
+                    if rows:
+                        row=rows[0]
+                        key=str(f["date"])+"|"+f["home"]+"|"+f["away"]
+                        analyses[key]["apiFootballPrediction"]={
+                            "predictions":row.get("predictions") or {},
+                            "comparison":row.get("comparison") or {},
+                            "teams":row.get("teams") or {},
+                            "updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        }
+                except Exception as e: print("fixture prediction unavailable",f.get("home"),f.get("away"),str(e))
         # Injury/suspension feed supports batching up to 20 fixture IDs.
         ids=[str(f.get("fixtureId")) for f in fixtures if f.get("fixtureId")]
         if ids:
