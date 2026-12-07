@@ -89,6 +89,7 @@ function analyzeMatch({home, away, results=[], matchDate=null}={}) {
     }
     model={method:'Poisson din ultimele 5 meciuri acasă/deplasare',lambdaHome:round(lambdaHome),lambdaAway:round(lambdaAway),
       oneXTwo:{home:round(homeWin),draw:round(draw),away:round(awayWin)},
+      homeGoals:hp.map(round),awayGoals:ap.map(round),
       btts:{yes:round(btts),no:round(1-btts)},totalGoals:totalGoals.map(round),
       goalIntervals:{'1-3':round(totalGoals.slice(1,4).reduce((x,y)=>x+y,0)),
         '1-4':round(totalGoals.slice(1,5).reduce((x,y)=>x+y,0)),
@@ -127,6 +128,12 @@ function estimateSelectionProbability(analysis, market, selection, line='') {
     return round(model.totalGoals.slice(lo,hi+1).reduce((x,y)=>x+y,0));
   }
   const totalLine=(s+' '+String(line||'')).match(/(over|under|peste|sub)\s*(\d+(?:[.,]\d+)?)/);
+  if(totalLine&&/team total|team goals|home goals|away goals/.test(m)){
+    const side=/away|visitor|oaspet/.test(m+' '+s)?'away':'home';
+    const distribution=side==='home'?model.homeGoals:model.awayGoals;
+    const n=Number(totalLine[2].replace(',','.'));
+    return round(distribution.reduce((sum,p,g)=>sum+((/over|peste/.test(totalLine[1])?g>n:g<n)?p:0),0));
+  }
   if(totalLine&&/goal|total|over|under/.test(m+' '+s)){
     const n=Number(totalLine[2].replace(',','.'));
     return round(model.totalGoals.reduce((sum,p,g)=>sum+((/over|peste/.test(totalLine[1])?g>n:g<n)?p:0),0));
