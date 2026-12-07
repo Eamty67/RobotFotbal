@@ -804,7 +804,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
  <Text style={styles.pickProb}>1X2: 1 {pct(chosen.matchIntelligence.model.oneXTwo?.home,1)} · X {pct(chosen.matchIntelligence.model.oneXTwo?.draw,1)} · 2 {pct(chosen.matchIntelligence.model.oneXTwo?.away,1)}</Text>
  <Text style={styles.pickProb}>GG: Da {pct(chosen.matchIntelligence.model.btts?.yes,1)} · Nu {pct(chosen.matchIntelligence.model.btts?.no,1)}</Text>
  <Text style={styles.pickProb}>Intervale: {['1-3','1-4','1-5','2-4','2-5','2-6','3-5','3-6'].map(k=>k+' '+pct(chosen.matchIntelligence.model.goalIntervals?.[k],0)).join(' · ')}</Text>
- <Text style={styles.pickProb}>Istoric evaluat: {Number(chosen.matchIntelligence.model.modelCalibration?.sampleCount||0)} selecții · clase calibrate: {Number(chosen.matchIntelligence.model.modelCalibration?.calibratedBins||0)}</Text>
+ <Text style={styles.pickProb}>Istoric evaluat: {Number(chosen.matchIntelligence.model.modelCalibration?.sampleCount||0)} selecții · clase calibrate: {Number(chosen.matchIntelligence.model.modelCalibration?.calibratedBins||0)}</Text><Text style={styles.pickProb}>Formă: {Number(chosen.matchIntelligence.model.modelContext?.homeRecentVenueMatches||0)} meciuri acasă · {Number(chosen.matchIntelligence.model.modelContext?.awayRecentVenueMatches||0)} în deplasare · {Number(chosen.matchIntelligence.model.modelContext?.leagueResults||0)} rezultate în ligă</Text>
  </View>}
  {chosen.matchIntelligence?.apiFootballPrediction?.predictions&&<View style={styles.ticket}>
  <Text style={styles.section}>API-FOOTBALL · A DOUA OPINIE</Text>
