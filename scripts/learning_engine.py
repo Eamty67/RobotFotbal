@@ -206,7 +206,8 @@ def main():
         if model:item["model"]=apply_model_calibration(model,calibration)
     data["modelLearning"]={"newSamples":added,"totalSamples":len(samples),
        "calibratedBins":sum(1 for bins in calibration["bins"].values() for x in bins.values() if x.get("usable")),
-       "minimumBinSamples":MIN_BIN_SAMPLES,"updatedAt":calibration["updatedAt"]}
+       "minimumBinSamples":MIN_BIN_SAMPLES,"brierScores":calibration.get("scores",{}),
+       "updatedAt":calibration["updatedAt"]}
     data.pop("previousMatchIntelligence",None)
     learning["modelEvaluations"]=samples
     learning["modelCalibration"]=calibration
