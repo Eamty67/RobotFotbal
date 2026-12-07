@@ -105,7 +105,7 @@ function pct(p,digits=2){return Number.isFinite(Number(p))?(Number(p)*100).toFix
 function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
 function eventMarketRows(ev,options={}){
  const includeAll=options.includeAll===true,allowAnyOdds=options.allowAnyOdds!==false;
- const result=[];
+ const result=[],teams=eventTeams(ev),model=ev?.matchIntelligence?.model;
  for(const m of arr(ev?.markets)){
   const market=marketName(m);
   if(isForbiddenMarket(market,'',m.market_id??m.id))continue;
@@ -141,7 +141,7 @@ function eventMarketRows(ev,options={}){
    const expected=expectedOutcomes(market);
    const complete=expected!==null&&uniqueRows.length===expected&&!isIntervalMarket(market,'',g.line)&&!/double chance/i.test(market);
    const inv=uniqueRows.reduce((sum,x)=>sum+1/x.odd,0);
-   for(const row of uniqueRows)result.push({market:displayMarket,baseMarket:market,marketId:m.market_id??m.id,period:g.period,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null});
+   for(const row of uniqueRows){const modelProb=getModelProbability({market,selection:row.outcome,line:g.line,period,model,home:teams.home,away:teams.away});result.push({market:displayMarket,baseMarket:market,marketId:m.market_id??m.id,period:g.period,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null,modelProb,modelVersion:model?.modelVersion||null});}
   }
  }
  return result;
@@ -198,7 +198,8 @@ function collectPicks(events){
      const inv=canNormalize?uniqueSame.reduce((s,x)=>s+1/x.odd,0):0;
      for(const row of uniqueSame){
       const prob=canNormalize?(1/row.odd)/inv:1/row.odd;
-      out.push({eventId:ev.event_id??ev.id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob,probMethod:canNormalize?'no-vig':'implied',when:eventTime(ev),marketId:mid,market:displayMarket,period,book:row.book});
+      const modelProb=getModelProbability({market:mname,selection:row.outcome,line:row.line,period,model:ev?.matchIntelligence?.model,home,away});
+      out.push({eventId:ev.event_id??ev.id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob,marketProb:prob,modelProb,modelVersion:ev?.matchIntelligence?.model?.modelVersion||null,modelMethod:modelProb!==null?'Poisson-Dixon-Coles':null,modelEdge:modelProb!==null?modelProb-prob:null,probMethod:canNormalize?'no-vig':'implied',when:eventTime(ev),marketId:mid,market:displayMarket,period,book:row.book,footballFixtureId:ev?.footballFixtureId??null});
      }
     }
    }
@@ -532,7 +533,8 @@ export default function App(){
    if(dailyCache?.day===day&&Array.isArray(dailyCache.events)){
     setBusy(true);setProgress('Folosesc scanarea zilnică salvată. Nu apelez TheRundown…');
     try{
-     const cachedEvents=dailyCache.events;
+     const feed=await loadFootballFeed(false);
+     const cachedEvents=enrichEventsWithFeed(dailyCache.events,feed);
      setSports(dailyCache.sports||[]);setMarkets(dailyCache.markets||[]);
      setCatalogCount(arr(dailyCache.markets).length);setEligibleCount(arr(dailyCache.markets).filter(eligible).length);
      const visible=cachedEvents.filter(e=>eventMarketRows(e).length>0);
@@ -630,10 +632,12 @@ export default function App(){
      setEvents(current);
     }
     const ev=[...allEvents.values()];
-    const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,events:ev,stats:{competitions:soccer.length,calendarTasks:tasks.length,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
+    const feed=await loadFootballFeed(false);
+    const enrichedEvents=enrichEventsWithFeed(ev,feed);
+    const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,events:enrichedEvents,stats:{competitions:soccer.length,calendarTasks:tasks.length,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
     await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(dailySnapshot));
-    const picks=collectPicks(ev);
-    const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
+    const picks=collectPicks(enrichedEvents);
+    const withOdds=enrichedEvents.filter(e=>eventMarketRows(e).length>0);
     const cached=withOdds.map(e=>({...e,event_date:eventTime(e)}));
     const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id),e])).values()];
     const keptMatches=pruneMatches(merged,savedTickets);setSavedMatches(keptMatches);await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));
