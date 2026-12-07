@@ -822,7 +822,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
    }
    const allMatches=[...map.values()];
    const next=savedTickets.map(t=>({...t,legs:arr(t.legs).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}));
-   const nextManual=[0,1].map(i=>arr(manualTickets[i]).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:{...p,state:p.state||'pending'};}));
+   const nextManual=cleanExpiredManualTickets([0,1].map(i=>arr(manualTickets[i]).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:{...p,state:p.state||'pending'};})));
    const kept=cleanExpiredTickets(next),matches=pruneMatches(allMatches,[...kept,{legs:nextManual.flat()}]);
    const archived=JSON.parse(await AsyncStorage.getItem('history')||'[]');
    const refreshedArchive=archived.map(batch=>({...batch,tickets:arr(batch.tickets).map(t=>next.find(x=>ticketSignature(x)===ticketSignature(t))||t)}));
