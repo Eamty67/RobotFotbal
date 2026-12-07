@@ -82,7 +82,9 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
   const m=String(market||'').toLowerCase();
   const s=String(selection||'').toLowerCase();
   const context=m+' '+s+' '+String(period||'').toLowerCase();
-  const isHT=/first half|1st half|half time|halftime|half-time|1st period/.test(context)&&!/half time\/full time|ht\/ft/.test(context);
+  const isFirstHalf=/first half|1st half|half time|halftime|half-time|1st period/.test(context)&&!/half time\/full time|ht\/ft/.test(context);
+  const isSecondHalf=/second half|2nd half|2nd period/.test(context);
+  const periodModel=isFirstHalf?model.halfTime:isSecondHalf?model.secondHalf:model;
   const number=Number(String(line??'').replace(',','.').match(/\d+(?:\.\d+)?/)?.[0]||
     (s.match(/(?:over|under|peste|sub)\s*(\d+(?:[.,]\d+)?)/i)||[])[1]?.replace(',','.'));
 
@@ -99,24 +101,24 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
 
   if(/double chance/.test(m)){
     const code=s.replace(/[^1x2]/g,'').toUpperCase();
-    const table=isHT?model.halfTime?.oneXTwo:model.doubleChance;
-    if(code==='1X')return table?.['1X']??(isHT?sum(table?.home,table?.draw):null);
-    if(code==='12')return table?.['12']??(isHT?sum(table?.home,table?.away):null);
-    if(code==='X2')return table?.['X2']??(isHT?sum(table?.draw,table?.away):null);
-    if(/home.*draw|gazd.*egal/.test(s))return isHT?sum(table?.home,table?.draw):model.doubleChance?.['1X']??null;
-    if(/draw.*away|egal.*oaspet/.test(s))return isHT?sum(table?.draw,table?.away):model.doubleChance?.['X2']??null;
-    if(/home.*away|gazd.*oaspet/.test(s))return isHT?sum(table?.home,table?.away):model.doubleChance?.['12']??null;
+    const table=periodModel?.oneXTwo||model.doubleChance;
+    if(code==='1X')return isFirstHalf||isSecondHalf?sum(table?.home,table?.draw):table?.['1X']??null;
+    if(code==='12')return isFirstHalf||isSecondHalf?sum(table?.home,table?.away):table?.['12']??null;
+    if(code==='X2')return isFirstHalf||isSecondHalf?sum(table?.draw,table?.away):table?.['X2']??null;
+    if(/home.*draw|gazd.*egal/.test(s))return isFirstHalf||isSecondHalf?sum(table?.home,table?.draw):model.doubleChance?.['1X']??null;
+    if(/draw.*away|egal.*oaspet/.test(s))return isFirstHalf||isSecondHalf?sum(table?.draw,table?.away):model.doubleChance?.['X2']??null;
+    if(/home.*away|gazd.*oaspet/.test(s))return isFirstHalf||isSecondHalf?sum(table?.home,table?.away):model.doubleChance?.['12']??null;
     return null;
   }
 
   if(/1x2|match result|match winner|moneyline|winner|full.?time result|half.?time result/.test(m)){
     const token=resultToken(s,home,away);
-    const table=isHT?model.halfTime?.oneXTwo:model.oneXTwo;
+    const table=periodModel?.oneXTwo||model.oneXTwo;
     return token==='1'?table?.home??null:token==='X'?table?.draw??null:token==='2'?table?.away??null:null;
   }
 
   if(/both teams|btts|gg/.test(m)){
-    const table=isHT?model.halfTime?.btts:model.btts;
+    const table=periodModel?.btts||model.btts;
     if(/\b(no|nu)\b/.test(s))return table?.no??null;
     if(/\b(yes|da)\b/.test(s))return table?.yes??null;
     return null;
@@ -130,7 +132,7 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
 
   if(/team total|team goals|home goals|away goals|goals scored/.test(m)){
     const side=/away|visitor|oaspet/.test(m+' '+s)?'away':'home';
-    const distribution=side==='home'?model.homeGoals:model.awayGoals;
+    const distribution=side==='home'?periodModel?.homeGoals:model.periodModel?.awayGoals;
     if(!Number.isFinite(number)||!distribution)return null;
     const over=/over|peste/.test(s);
     const under=/under|sub/.test(s);
@@ -139,7 +141,7 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
   }
 
   if(/total|goals|over|under/.test(m+' '+s)&&Number.isFinite(number)){
-    const table=isHT?model.halfTime?.totalGoals:model.totalGoals;
+    const table=periodModel?.totalGoals||model.totalGoals;
     const lineData=table?.[String(number)];
     if(!lineData)return null;
     if(/over|peste/.test(s))return lineData.over??null;
