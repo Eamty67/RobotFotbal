@@ -27,7 +27,7 @@ async function findApiTeam(name,key){
  const data=await apiFootballGet('/teams?search='+encodeURIComponent(name),key);
  const teams=list(data.response);
  const exact=teams.find(x=>sameTeam(x.team?.name,name));
- return exact||teams[0]||null;
+ return exact||null;
 }
 async function apiFootballAnalysis(home,away,date,key){
  if(!key)return {available:false,reason:'Cheia API-Football nu este configurată.'};
