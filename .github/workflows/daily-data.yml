@@ -1,13 +1,12 @@
-name: Daily AI football scan and match intelligence
+name: Refresh football data without AI
 on:
   push:
-    branches: [rebuild/AI-Hub-intelligence-2026-12-07]
+    branches: [rebuild/statistical-calculator-no-ai-2026-12-07]
     paths:
-      - 'scripts/ai_engine.py'
-      - 'scripts/match_intelligence.py'
+      - 'scripts/football_data_collector.py'
       - '.github/workflows/daily-data.yml'
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -18,31 +17,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: rebuild/AI-Hub-intelligence-2026-12-07
+          ref: rebuild/statistical-calculator-no-ai-2026-12-07
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate collectors and model
-        run: python -m py_compile scripts/ai_engine.py scripts/match_intelligence.py
-      - name: Collect fixtures, results and real provider odds
+      - name: Validate raw data collector
+        run: python -m py_compile scripts/football_data_collector.py
+      - name: Collect fixtures, final scores and bookmaker odds
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
           THERUNDOWN_API_KEY: ${{ secrets.THERUNDOWN_API_KEY }}
-        run: python scripts/ai_engine.py
-      - name: Calculate form, Dixon-Coles probabilities and match intelligence
-        env:
-          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
-          APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
-        run: python scripts/match_intelligence.py
-      - name: Commit refreshed data and model history
+        run: python scripts/football_data_collector.py
+      - name: Publish refreshed raw data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/football-data.json data/learning-history.json
+          git add data/football-data.json
           if git diff --cached --quiet; then
             echo "No data changes"
           else
-            git commit -m "Daily football data, match intelligence and model refresh"
-            git push origin rebuild/AI-Hub-intelligence-2026-12-07
+            git commit -m "Refresh raw football fixtures, results and odds"
+            git push origin rebuild/statistical-calculator-no-ai-2026-12-07
           fi
