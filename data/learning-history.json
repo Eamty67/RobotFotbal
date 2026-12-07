@@ -1,0 +1,11 @@
+{
+  "history": [],
+  "currentTicket": {
+    "createdAt": "2026-12-06T17:08:18.527887+00:00",
+    "status": "insufficient_verified_selections",
+    "requiredSelections": "12-15",
+    "selections": [],
+    "estimatedJointProbability": null,
+    "note": "Estimare orientativă din prețuri de piață ajustate conservator; selecțiile nu sunt independente în mod garantat. Nu este promisiune de câștig."
+  }
+}
