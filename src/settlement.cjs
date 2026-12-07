@@ -72,7 +72,7 @@ function settlePick(pick,event){
       return (/(over|peste)/.test(lineMatch[1])?total>line:total<line)?'won':'lost';
     }
   }
-  if(/moneyline|winner|1x2|match result|full.?time result|half.?time result/.test(market)){
+  if(/moneyline|winner|1x2|match result|full.?time result|half.?time result|second.?half result/.test(market)){
     if(/draw|tie/.test(selection))return result==='x'?'won':'lost';
     if(/home/.test(selection))return result==='1'?'won':'lost';
     if(/away/.test(selection))return result==='2'?'won':'lost';
