@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Speech from 'expo-speech';
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from 'expo-speech-recognition';
 const {isForbiddenMarket,isIntervalMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket,isCoreFallbackMarket}=require('./src/marketRules.cjs');
-const {matchFixtureToEvent,getModelProbability,getApiFootballProbability,normalizeTeamName}=require('./src/footballFeed.cjs');
+const {matchFixtureToEvent,getModelProbability,getApiFootballProbability,normalizeTeamName,teamSimilarity}=require('./src/footballFeed.cjs');
 const {scoreInfo,settlePick}=require('./src/settlement.cjs');
 
 const BASE='https://therundown.io/api/v2';
@@ -364,15 +364,62 @@ export default function App(){
    setFootballFeedStatus('Feed statistic indisponibil: '+e.message);return null;
   }
  };
+ const enrichWithDeviceFixtureIds=async(events)=>{
+  if(!footballKey.trim())return arr(events);
+  const output=arr(mappedEvents).map(e=>({...e}));
+  const missing=output.filter(e=>!e.footballFixtureId);
+  const dates=[...new Set(missing.map(e=>eventTime(e).slice(0,10)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)))].slice(0,5);
+  if(!dates.length)return output;
+  const cacheKey='api_football_fixtures_by_date_v1',usageKey='api_football_date_usage_'+localDayKey();
+  let cache={},used=Number(await AsyncStorage.getItem(usageKey)||0);
+  try{cache=JSON.parse(await AsyncStorage.getItem(cacheKey)||'{}')||{};}catch{}
+  for(const date of dates){
+   let fixtures=null;const saved=cache[date],savedAt=Date.parse(saved?.savedAt||'');
+   if(saved?.fixtures&&Number.isFinite(savedAt)&&Date.now()-savedAt<6*60*60*1000)fixtures=saved.fixtures;
+   else if(used<7){
+    try{
+     const response=await fetch('https://v3.football.api-sports.io/fixtures?date='+encodeURIComponent(date)+'&timezone=UTC',{headers:{'x-apisports-key':footballKey.trim(),'Accept':'application/json'}});
+     const body=await response.json();
+     if(!response.ok||Object.keys(body.errors||{}).length)throw new Error(JSON.stringify(body.errors||('HTTP '+response.status)));
+     fixtures=arr(body.response);cache[date]={savedAt:new Date().toISOString(),fixtures};used++;
+     await AsyncStorage.setItem(cacheKey,JSON.stringify(cache));await AsyncStorage.setItem(usageKey,String(used));
+    }catch(e){setFootballStatus('Nu am putut mapa meciurile la ID-urile API-Football: '+e.message);if(/429|rate limit/i.test(String(e.message)))break;}
+   }
+   if(!fixtures)continue;
+   for(const event of output){
+    if(event.footballFixtureId||eventTime(event).slice(0,10)!==date)continue;
+    const teams=eventTeams(event);
+    let best=null,bestScore=0;
+    for(const fixture of fixtures){
+     const homeSim=teamSimilarity(teams.home,fixture.teams?.home?.name);
+     const awaySim=teamSimilarity(teams.away,fixture.teams?.away?.name);
+     const score=homeSim+awaySim;
+     if(homeSim>=0.68&&awaySim>=0.68&&score>bestScore){best=fixture;bestScore=score;}
+    }
+    if(best){
+     event.footballFixtureId=best.fixture?.id??null;
+     event.footballLeagueId=best.league?.id??null;
+     event.footballSeason=best.league?.season??null;
+     event.footballHomeTeamId=best.teams?.home?.id??null;
+     event.footballAwayTeamId=best.teams?.away?.id??null;
+     event.apiFootballFixture=best;
+    }
+   }
+  }
+  const mapped=output.filter(e=>e.footballFixtureId).length;
+  if(mapped)setFootballStatus('ID-uri API-Football asociate la '+mapped+' meciuri. Căutări de calendar folosite azi: '+used+'/5.');
+  return output;
+ };
  const enrichWithDevicePredictions=async(events)=>{
   if(!footballKey.trim())return arr(events);
+  const mappedEvents=await enrichWithDeviceFixtureIds(events);
   const usageKey='api_football_prediction_usage_'+localDayKey();
   const cacheKey='api_football_prediction_cache_v1';
   let cache={},used=Number(await AsyncStorage.getItem(usageKey)||0);
   try{cache=JSON.parse(await AsyncStorage.getItem(cacheKey)||'{}')||{};}catch{}
   const output=arr(events).map(e=>({...e}));
   const missing=output.filter(e=>e.footballFixtureId&&!e.matchIntelligence?.apiFootballPrediction&&!cache[String(e.footballFixtureId)]?.prediction);
-  let remaining=Math.max(0,5-used),updated=0;
+  let remaining=Math.max(0,3-used),updated=0;
   for(const event of output){
    const id=String(event.footballFixtureId||'');
    if(!id)continue;
@@ -393,8 +440,8 @@ export default function App(){
    }
    if(prediction)event.matchIntelligence={...(event.matchIntelligence||{}),apiFootballPrediction:prediction};
   }
-  if(updated)setFootballStatus('API-Football a completat '+updated+' predicții noi. Limită locală de siguranță: 5 solicitări/zi; folosite '+used+'.');
-  else if(missing.length&&remaining===0)setFootballStatus('Limita locală zilnică de predicții API-Football a fost atinsă (5/zi). Modelul statistic local rămâne disponibil.');
+  if(updated)setFootballStatus('API-Football a completat '+updated+' predicții noi. Limită locală de siguranță: 3 solicitări/zi; folosite '+used+'.');
+  else if(missing.length&&remaining===0)setFootballStatus('Limita locală zilnică de predicții API-Football a fost atinsă (3/zi). Modelul statistic local rămâne disponibil.');
   return output;
  };
  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiVoiceStatus('Te ascult…');});
@@ -878,7 +925,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
      for(const ref of uniqueStatsRefs){
       let rows=null;const saved=cache[ref.fixtureId],savedAt=Date.parse(saved?.savedAt||'');
       if(saved&&Number.isFinite(savedAt)&&Date.now()-savedAt<24*60*60*1000)rows=saved.rows;
-      else if(used<5){
+      else if(used<2){
        try{
         const response=await fetch('https://v3.football.api-sports.io/fixtures/statistics?fixture='+encodeURIComponent(ref.fixtureId),{headers:{'x-apisports-key':footballKey.trim(),'Accept':'application/json'}});
         const body=await response.json();
@@ -895,7 +942,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
        }
       }
      }
-     if(updated)setFootballStatus('API-Football a încărcat statistici pentru '+updated+' meciuri (cornere, cartonașe, șuturi, ofsaid, parade). Solicitări statistici azi: '+used+'/5.');
+     if(updated)setFootballStatus('API-Football a încărcat statistici pentru '+updated+' meciuri (cornere, cartonașe, șuturi, ofsaid, parade). Solicitări statistici azi: '+used+'/2.');
     }
    }
    if(footballKey.trim()){
@@ -916,7 +963,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
      for(const ref of uniquePlayerRefs){
       let rows=null;const saved=cache[ref.fixtureId],savedAt=Date.parse(saved?.savedAt||'');
       if(saved&&Number.isFinite(savedAt)&&Date.now()-savedAt<24*60*60*1000)rows=saved.rows;
-      else if(used<5){
+      else if(used<2){
        try{
         const response=await fetch('https://v3.football.api-sports.io/fixtures/players?fixture='+encodeURIComponent(ref.fixtureId),{headers:{'x-apisports-key':footballKey.trim(),'Accept':'application/json'}});
         const body=await response.json();
@@ -933,7 +980,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
        }
       }
      }
-     if(updated)setFootballStatus('API-Football a încărcat statistici individuale pentru '+updated+' meciuri. Solicitări jucători azi: '+used+'/5.');
+     if(updated)setFootballStatus('API-Football a încărcat statistici individuale pentru '+updated+' meciuri. Solicitări jucători azi: '+used+'/2.');
     }
    }
    const allMatches=[...map.values()];
