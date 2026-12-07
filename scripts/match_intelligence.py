@@ -12,14 +12,13 @@ UA="AI-Hub-Fotbal/2.1"
 
 MARKETS=[
 ("1X2","Rezultat final 1X2"),("DOUBLE_CHANCE","Șansă dublă"),("DRAW_NO_BET","Rambursare la egal"),
-("ASIAN_HANDICAP","Handicap asiatic"),("EUROPEAN_HANDICAP","Handicap european"),
 ("TOTAL_GOALS_0_5","Total goluri 0.5"),("TOTAL_GOALS_1_5","Total goluri 1.5"),
 ("TOTAL_GOALS_2_5","Total goluri 2.5"),("TOTAL_GOALS_3_5","Total goluri 3.5"),
-("TOTAL_GOALS_4_5","Total goluri 4.5"),("BTTS","Ambele echipe marchează"),
+("TOTAL_GOALS_4_5","Total goluri 4.5"),("TOTAL_GOALS_5_5","Total goluri 5.5"),("TOTAL_GOALS_6_5","Total goluri 6.5"),("BTTS","Ambele echipe marchează"),
 ("HOME_GOALS","Goluri echipa gazdă"),("AWAY_GOALS","Goluri echipa oaspete"),
 ("HOME_CLEAN_SHEET","Gazda fără gol primit"),("AWAY_CLEAN_SHEET","Oaspeții fără gol primit"),
 ("HT_1X2","Rezultat pauză"),("HT_DOUBLE_CHANCE","Șansă dublă la pauză"),
-("HT_TOTAL_0_5","Goluri pauză 0.5"),("HT_TOTAL_1_5","Goluri pauză 1.5"),
+("HT_TOTAL_0_5","Goluri pauză 0.5"),("HT_TOTAL_1_5","Goluri pauză 1.5"),("HT_TOTAL_2_5","Goluri pauză 2.5"),
 ("HT_BTTS","Ambele marchează în prima repriză"),("HT_FT","Pauză/final"),
 ("GOAL_FIRST","Prima echipă care marchează"),("GOAL_LAST","Ultima echipă care marchează"),
 ("EXACT_GOALS","Număr exact de goluri"),("GOAL_INTERVAL","Interval goluri"),
@@ -78,6 +77,180 @@ def h2h_form(home,away,results,limit=8):
       "goals":[{"date":r.get("date"),"home":r.get("home"),"away":r.get("away"),
                 "score":str(r.get("homeGoals"))+"-"+str(r.get("awayGoals"))} for r in rows]}
 
+
+ALLOWED_GOAL_RANGES=("1-3","1-4","1-5","2-4","2-5","2-6","3-5","3-6")
+
+def _score_row(row):
+    hg=n(row.get("homeGoals")); ag=n(row.get("awayGoals"))
+    if hg is None or ag is None: return None
+    return int(hg),int(ag)
+
+def _date_weight(value, now=None):
+    now=now or datetime.datetime.now(datetime.timezone.utc).date()
+    try:
+        d=datetime.date.fromisoformat(str(value)[:10])
+        age=max(0,(now-d).days)
+        return 0.5**(age/180.0)
+    except Exception:
+        return 0.35
+
+def _poisson(lam,k):
+    lam=max(0.001,float(lam))
+    return math.exp(-lam+k*math.log(lam)-math.lgamma(k+1))
+
+def _dc_tau(h,a,lh,la,rho):
+    if h==0 and a==0: return 1.0-lh*la*rho
+    if h==0 and a==1: return 1.0+lh*rho
+    if h==1 and a==0: return 1.0+la*rho
+    if h==1 and a==1: return 1.0-rho
+    return 1.0
+
+def _fit_rho(rows,lh,la):
+    if len(rows)<25: return 0.0
+    best=(float("-inf"),0.0)
+    for step in range(-30,31):
+        rho=step*0.005
+        score=0.0
+        for row in rows:
+            goals=_score_row(row)
+            if not goals: continue
+            h,a=goals; tau=_dc_tau(h,a,lh,la,rho)
+            if tau<=0: continue
+            p=_poisson(lh,h)*_poisson(la,a)*tau
+            if p>0: score+=_date_weight(row.get("date"))*math.log(p)
+        if score>best[0]: best=(score,rho)
+    return best[1]
+
+def build_model_context(results):
+    grouped={}
+    valid=[]
+    for row in results:
+        goals=_score_row(row)
+        if not goals: continue
+        valid.append(row)
+        grouped.setdefault(row.get("competition") or "Global",[]).append(row)
+    if valid: grouped["__GLOBAL__"]=valid
+    context={}
+    for league,rows in grouped.items():
+        total=len(rows)
+        home_avg=sum(_score_row(x)[0] for x in rows)/max(1,total)
+        away_avg=sum(_score_row(x)[1] for x in rows)/max(1,total)
+        half_for=half_total=0.0
+        for row in rows:
+            hh=n(row.get("halfHome")); ha=n(row.get("halfAway"))
+            goals=_score_row(row)
+            if hh is not None and ha is not None and goals:
+                half_for+=hh+ha; half_total+=sum(goals)
+        half_share=max(0.35,min(0.50,half_for/half_total)) if half_total>0 else 0.43
+        rho=_fit_rho(rows,home_avg,away_avg)
+        context[league]={"homeAvg":home_avg,"awayAvg":away_avg,"rho":rho,
+                         "halfShare":half_share,"sample":total}
+    if "__GLOBAL__" not in context:
+        context["__GLOBAL__"]={"homeAvg":1.45,"awayAvg":1.15,"rho":0.0,"halfShare":0.43,"sample":0}
+    return context
+
+def _team_venue_rates(team,venue,results,competition,prior_for,prior_against):
+    primary=[]; secondary=[]
+    for row in results:
+        if competition and row.get("competition")!=competition: continue
+        goals=_score_row(row)
+        if not goals: continue
+        hg,ag=goals
+        if row.get("home")==team:
+            item=(row.get("date",""),hg,ag,1.0)
+            (primary if venue=="home" else secondary).append(item)
+        elif row.get("away")==team:
+            item=(row.get("date",""),ag,hg,1.0)
+            (primary if venue=="away" else secondary).append(item)
+    primary.sort(key=lambda x:x[0],reverse=True)
+    secondary.sort(key=lambda x:x[0],reverse=True)
+    selected=primary[:12]
+    if len(selected)<4:
+        selected += [(d,gf,ga,0.5) for d,gf,ga,_ in secondary[:(12-len(selected))]]
+    prior_strength=4.0
+    num_for=prior_for*prior_strength; num_against=prior_against*prior_strength
+    denominator=prior_strength
+    for d,gf,ga,venue_factor in selected:
+        weight=_date_weight(d)*venue_factor
+        num_for+=gf*weight; num_against+=ga*weight; denominator+=weight
+    return {"attack":num_for/denominator,"defence":num_against/denominator,"matches":len(selected)}
+
+def _score_matrix(lh,la,rho,max_goals=8):
+    matrix=[]
+    for h in range(max_goals+1):
+        row=[]
+        for a in range(max_goals+1):
+            p=_poisson(lh,h)*_poisson(la,a)*_dc_tau(h,a,lh,la,rho)
+            row.append(max(0.0,p))
+        matrix.append(row)
+    total=sum(sum(row) for row in matrix)
+    return [[x/total for x in row] for row in matrix] if total else matrix
+
+def _matrix_result(matrix):
+    home=draw=away=btts=0.0
+    totals={}; home_goals={}; away_goals={}
+    for h,row in enumerate(matrix):
+        home_goals[str(h)]=sum(row)
+        for a,p in enumerate(row):
+            away_goals[str(a)]=away_goals.get(str(a),0.0)+p
+            if h>a: home+=p
+            elif h==a: draw+=p
+            else: away+=p
+            if h>0 and a>0: btts+=p
+            totals[h+a]=totals.get(h+a,0.0)+p
+    return home,draw,away,btts,totals,home_goals,away_goals
+
+def goal_model(home,away,results,competition,contexts):
+    ctx=contexts.get(competition) or contexts["__GLOBAL__"]
+    home_rates=_team_venue_rates(home,"home",results,competition,ctx["homeAvg"],ctx["awayAvg"])
+    away_rates=_team_venue_rates(away,"away",results,competition,ctx["awayAvg"],ctx["homeAvg"])
+    lh=max(0.20,min(4.0,0.55*(home_rates["attack"]+away_rates["defence"])/2+0.45*ctx["homeAvg"]))
+    la=max(0.20,min(4.0,0.55*(away_rates["attack"]+home_rates["defence"])/2+0.45*ctx["awayAvg"]))
+    rho=ctx["rho"]
+    matrix=_score_matrix(lh,la,rho,8)
+    ph,pd,pa,btts,totals,home_goals,away_goals=_matrix_result(matrix)
+    total_goals={}
+    for line in (0.5,1.5,2.5,3.5,4.5,5.5,6.5):
+        over=sum(p for total,p in totals.items() if total>line)
+        under=sum(p for total,p in totals.items() if total<line)
+        push=max(0.0,1.0-over-under)
+        total_goals[str(line)]={"over":over,"under":under,"push":push}
+    intervals={}
+    for item in ALLOWED_GOAL_RANGES:
+        low,high=map(int,item.split("-"))
+        intervals[item]=sum(p for total,p in totals.items() if low<=total<=high)
+    share=ctx["halfShare"]
+    first=_score_matrix(lh*share,la*share,rho,8)
+    second=_score_matrix(lh*(1-share),la*(1-share),rho,8)
+    hph,hpd,hpa,hbtts,ht_totals,_,_=_matrix_result(first)
+    ht_total_probs={str(line):{"over":sum(p for total,p in ht_totals.items() if total>line),
+                               "under":sum(p for total,p in ht_totals.items() if total<line)}
+                    for line in (0.5,1.5,2.5)}
+    htft={f"{ht}/{ft}":0.0 for ht in ("1","X","2") for ft in ("1","X","2")}
+    for hh,row in enumerate(first):
+        for ha,p_half in enumerate(row):
+            ht="1" if hh>ha else ("2" if hh<ha else "X")
+            for sh,second_row in enumerate(second):
+                for sa,p_second in enumerate(second_row):
+                    ft_home,ft_away=hh+sh,ha+sa
+                    ft="1" if ft_home>ft_away else ("2" if ft_home<ft_away else "X")
+                    htft[f"{ht}/{ft}"]+=p_half*p_second
+    return {
+      "modelVersion":"poisson-dixon-coles-v1",
+      "expectedGoals":{"home":round(lh,3),"away":round(la,3),"total":round(lh+la,3)},
+      "oneXTwo":{"home":ph,"draw":pd,"away":pa},
+      "doubleChance":{"1X":ph+pd,"12":ph+pa,"X2":pd+pa},
+      "btts":{"yes":btts,"no":1-btts},
+      "totalGoals":total_goals,"goalIntervals":intervals,
+      "homeGoals":home_goals,"awayGoals":away_goals,
+      "halfTime":{"oneXTwo":{"home":hph,"draw":hpd,"away":hpa},
+                  "btts":{"yes":hbtts,"no":1-hbtts},"totalGoals":ht_total_probs},
+      "halfFullTime":htft,
+      "modelContext":{"rho":rho,"halfShare":share,"leagueResults":ctx["sample"],
+                      "homeRecentVenueMatches":home_rates["matches"],
+                      "awayRecentVenueMatches":away_rates["matches"]}
+    }
+
 def market_index(odds, fixture):
     found={}
     for o in odds:
@@ -94,8 +267,6 @@ def market_matches(code,name,selection):
     if code=="1X2": return any(x in name for x in ("match winner","1x2","fulltime result","full time result"))
     if code=="DOUBLE_CHANCE": return "double chance" in name
     if code=="DRAW_NO_BET": return "draw no bet" in name
-    if code=="ASIAN_HANDICAP": return "asian handicap" in name
-    if code=="EUROPEAN_HANDICAP": return "european handicap" in name
     if code.startswith("TOTAL_GOALS_"):
         line=code.replace("TOTAL_GOALS_","").replace("_",".")
         return any(x in name for x in ("over/under","goals over","total goals")) and line in selection
@@ -112,7 +283,9 @@ def market_matches(code,name,selection):
     if code in ("GOAL_FIRST","GOAL_LAST"): return ("first goal" if code=="GOAL_FIRST" else "last goal") in name
     if code=="EXACT_GOALS": return "exact goals" in name or "total goals exact" in name
     if code=="GOAL_INTERVAL":
-        return ("goal" in name or "total" in name) and any(x in name for x in ("range","interval","between")) or any(x in combined for x in ("1-3 goals","2-4 goals","2-5 goals","3-5 goals","1 to 3 goals","2 to 4 goals","2 to 5 goals","3 to 5 goals"))
+        allowed={"1-3","1-4","1-5","2-4","2-5","2-6","3-5","3-6"}
+        ranges={a+"-"+b for a,b in __import__("re").findall(r"(?<!\d)(\d{1,2})\s*[-–]\s*(\d{1,2})(?!\d)",combined)}
+        return (("goal" in name or "total" in name) and any(x in name for x in ("range","interval","between"))) or bool(ranges & allowed)
     if code.startswith("CORNERS_TOTAL_"):
         line=code.replace("CORNERS_TOTAL_","").replace("_",".")
         return "corner" in name and any(x in name for x in ("over/under","total")) and line in selection
@@ -151,7 +324,8 @@ def main():
     if not FEED.exists(): raise SystemExit("football-data.json missing")
     data=json.loads(FEED.read_text(encoding="utf-8"))
     fixtures=data.get("fixtures",[]); results=data.get("results",[]); odds=data.get("odds",[])
-    # Attach a transparent 45-market checklist and historical form to every scheduled match.
+    # Build league-level Poisson/Dixon-Coles context once, then score every upcoming fixture.
+    model_context=build_model_context(results)
     analyses={}
     for f in fixtures:
         home,away=f.get("home",""),f.get("away","")
@@ -159,6 +333,7 @@ def main():
         analyses[str(f.get("date"))+"|"+home+"|"+away]={
           "teamForm":{"home":recent_form(home,results),"away":recent_form(away,results)},
           "headToHead":h2h_form(home,away,results),
+          "model":goal_model(home,away,results,f.get("competition"),model_context),
           "markets":match_markets(market_index(odds,f)),
           "marketCount":len(MARKETS),"oddsAvailableMarkets":sum(1 for m in match_markets(market_index(odds,f)) if m["status"]=="odds_available"),
           "players":{"status":"waiting_for_provider_player_feed","items":[]},
