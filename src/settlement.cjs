@@ -11,7 +11,7 @@ function scoreInfo(event){
   const halfHome=num(half.home??score.score_home_1st_half??event?.half_time_home??event?.half_score_home);
   const halfAway=num(half.away??score.score_away_1st_half??event?.half_time_away??event?.half_score_away);
   const status=norm(score.event_status||score.status||event?.event_status||event?.status||event?.fixture?.status?.long||event?.fixture?.status?.short||score.event_status_detail||'');
-  return {home,away,halfHome,halfAway,status,stats:event?.apiStats||null,
+  return {home,away,halfHome,halfAway,status,stats:event?.apiStats||null,players:event?.apiPlayerStats||null,
     final:/\b(ft|aet|pen|final|complete|completed|ended|finished|match finished)\b/.test(status),
     void:/cancel|postpon|void|abandon/.test(status)};
 }
@@ -57,6 +57,26 @@ function settlePick(pick,event){
     if(!Number.isFinite(line))return 'pending';
     if(goals===line)return 'void';
     return (/over|peste/.test(selection)?goals>line:goals<line)?'won':'lost';
+  }
+  if(/player/.test(market)){
+    const normalizeName=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+    const selected=normalizeName(selection);
+    const player=Object.values(score.players||{}).find(item=>selected.includes(normalizeName(item.name)));
+    if(!player)return 'pending';
+    let value;
+    if(/shot on target/.test(market))value=player.shotsOnTarget;
+    else if(/shot/.test(market))value=player.shots;
+    else if(/assist/.test(market))value=player.assists;
+    else if(/card/.test(market))value=Number(player.yellowCards)+Number(player.redCards);
+    else value=player.goals;
+    if(!Number.isFinite(value))return 'pending';
+    const lineMatch=selection.match(/(over|under|peste|sub)\s*(\d+(?:[.,]\d+)?)/i);
+    if(lineMatch){
+      const line=Number(lineMatch[2].replace(',','.'));
+      if(value===line)return 'void';
+      return (/(over|peste)/.test(lineMatch[1])?value>line:value<line)?'won':'lost';
+    }
+    return value>0?'won':'lost';
   }
   if(/corner|card|booking|offside|save/.test(market)){
     if(isFirstHalf||isSecondHalf)return 'pending';
