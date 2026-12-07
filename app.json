@@ -8,7 +8,7 @@
     "newArchEnabled": true,
     "android": {
       "package": "ro.eamty67.robotfotbal",
-      "versionCode": 2
+      "versionCode": 3
     }
   }
 }
