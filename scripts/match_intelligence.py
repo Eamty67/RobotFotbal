@@ -18,7 +18,7 @@ MARKETS=[
 ("HOME_GOALS","Goluri echipa gazdă"),("AWAY_GOALS","Goluri echipa oaspete"),
 ("HOME_CLEAN_SHEET","Gazda fără gol primit"),("AWAY_CLEAN_SHEET","Oaspeții fără gol primit"),
 ("HT_1X2","Rezultat pauză"),("HT_DOUBLE_CHANCE","Șansă dublă la pauză"),
-("HT_TOTAL_0_5","Goluri pauză 0.5"),("HT_TOTAL_1_5","Goluri pauză 1.5"),("HT_TOTAL_2_5","Goluri pauză 2.5"),
+("HT_TOTAL_0_5","Goluri pauză 0.5"),("HT_TOTAL_1_5","Goluri pauză 1.5"),("HT_TOTAL_2_5","Goluri pauză 2.5"),("HT_TOTAL_3_5","Goluri pauză 3.5"),
 ("HT_BTTS","Ambele marchează în prima repriză"),("HT_FT","Pauză/final"),
 ("GOAL_FIRST","Prima echipă care marchează"),("GOAL_LAST","Ultima echipă care marchează"),
 ("EXACT_GOALS","Număr exact de goluri"),("GOAL_INTERVAL","Interval goluri"),
@@ -259,7 +259,7 @@ def goal_model(home,away,results,competition,contexts):
     hph,hpd,hpa,hbtts,ht_totals,ht_home_goals,ht_away_goals=_matrix_result(first)
     ht_total_probs={str(line):{"over":sum(p for total,p in ht_totals.items() if total>line),
                                "under":sum(p for total,p in ht_totals.items() if total<line)}
-                    for line in (0.5,1.5,2.5)}
+                    for line in (0.5,1.5,2.5,3.5)}
     sph,spd,spa,sbtts,sh_totals,sh_home_goals,sh_away_goals=_matrix_result(second)
     sh_total_probs={str(line):{"over":sum(p for total,p in sh_totals.items() if total>line),
                                "under":sum(p for total,p in sh_totals.items() if total<line)}
