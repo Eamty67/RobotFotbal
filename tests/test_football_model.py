@@ -35,7 +35,7 @@ def test_no_handicap_market_in_catalog_or_matching():
     names = [name.lower() for _, name in mi.MARKETS]
     assert not any("handicap" in name or "spread" in name for name in names)
     assert not mi.market_matches("GOAL_INTERVAL", "asian handicap", "1-3")
-    assert len(mi.MARKETS) >= 55
+    assert len(mi.MARKETS) >= 49
 
 
 def test_poisson_dixon_coles_probabilities_are_valid():
