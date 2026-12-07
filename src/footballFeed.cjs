@@ -111,7 +111,7 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
     return null;
   }
 
-  if(/1x2|match result|match winner|moneyline|winner|full.?time result|half.?time result/.test(m)){
+  if(/1x2|match result|match winner|moneyline|winner|full.?time result|half.?time result|second.?half result/.test(m)){
     const token=resultToken(s,home,away);
     const table=periodModel?.oneXTwo||model.oneXTwo;
     return token==='1'?table?.home??null:token==='X'?table?.draw??null:token==='2'?table?.away??null:null;
