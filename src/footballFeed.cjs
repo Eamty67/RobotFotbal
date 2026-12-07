@@ -127,12 +127,12 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
   const range=s.match(RANGE_RE)||String(line||'').match(RANGE_RE);
   if(range&&(/range|interval|band|total goals/.test(m)||/goals/.test(s))){
     const key=Number(range[1])+'-'+Number(range[2]);
-    return model.goalIntervals?.[key]??null;
+    return periodModel?.goalIntervals?.[key]??model.goalIntervals?.[key]??null;
   }
 
   if(/team total|team goals|home goals|away goals|goals scored/.test(m)){
     const side=/away|visitor|oaspet/.test(m+' '+s)?'away':'home';
-    const distribution=side==='home'?periodModel?.homeGoals:model.periodModel?.awayGoals;
+    const distribution=side==='home'?periodModel?.homeGoals:periodModel?.awayGoals;
     if(!Number.isFinite(number)||!distribution)return null;
     const over=/over|peste/.test(s);
     const under=/under|sub/.test(s);
