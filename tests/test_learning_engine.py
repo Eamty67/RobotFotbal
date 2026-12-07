@@ -16,7 +16,7 @@ def test_settle_previous_model_prediction_into_learning_samples():
         }
     }
     results = {
-        ("2026-12-06", "home fc", "away fc"): {
+        ("2026-12-06", "home", "away"): {
             "date": "2026-12-06", "home": "Home FC", "away": "Away FC",
             "homeGoals": "2", "awayGoals": "1"
         }
