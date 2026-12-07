@@ -12,7 +12,14 @@ DATA.mkdir(exist_ok=True)
 TODAY = datetime.now(timezone.utc).date()
 END = TODAY + timedelta(days=7)
 UA = "AI-Hub-Fotbal/2.0 (+https://github.com/Eamty67/RobotFotbal)"
+LAST_THERUNDOWN_REQUEST = 0.0
+
 def get_json(url, headers=None, timeout=25):
+    global LAST_THERUNDOWN_REQUEST
+    if "therundown.io" in url:
+        wait = 1.10 - (time.monotonic() - LAST_THERUNDOWN_REQUEST)
+        if wait > 0: time.sleep(wait)
+        LAST_THERUNDOWN_REQUEST = time.monotonic()
     req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
@@ -91,23 +98,28 @@ def fetch_api_football():
         "competition":league.get("name",""),"fixtureId":fx.get("id"),
         "homeTeamId":(teams.get("home") or {}).get("id"),"awayTeamId":(teams.get("away") or {}).get("id"),
         "leagueId":league.get("id"),"season":league.get("season"),"source":"API-Football"})
-    # One odds request per date keeps within the free quota; retain every supplied market.
+    # API-Football returns 10 odds fixtures per page; paginate up to four pages per date.
+    # This keeps the daily total below the 100-request Free quota after model enrichment.
     for day in range(8):
       d=(TODAY+timedelta(days=day)).isoformat()
       try:
-        data=get_json(base+"/odds?"+urllib.parse.urlencode({"date":d}),headers)
-        for row in data.get("response",[]):
-          fx=row.get("fixture",{}); teams=row.get("teams",{})
-          home=(teams.get("home") or {}).get("name"); away=(teams.get("away") or {}).get("name")
-          for book in row.get("bookmakers",[]):
-            for market in book.get("bets",[]):
-              if is_forbidden_market(market.get("name")): continue
-              for value in market.get("values",[]):
-                odd=safe_float(value.get("odd"))
-                if odd and odd>1:
-                  odds.append({"date":d,"home":home,"away":away,"market":market.get("name"),
-                    "selection":value.get("value"),"odds":odd,"bookmaker":book.get("name"),
-                    "source":"API-Football"})
+        for page in range(1,5):
+          data=get_json(base+"/odds?"+urllib.parse.urlencode({"date":d,"page":page}),headers)
+          for row in data.get("response",[]):
+            fx=row.get("fixture",{}); teams=row.get("teams",{})
+            home=(teams.get("home") or {}).get("name"); away=(teams.get("away") or {}).get("name")
+            for book in row.get("bookmakers",[]):
+              for market in book.get("bets",[]):
+                if is_forbidden_market(market.get("name")): continue
+                for value in market.get("values",[]):
+                  odd=safe_float(value.get("odd"))
+                  if odd and odd>1:
+                    odds.append({"date":d,"home":home,"away":away,"market":market.get("name"),
+                      "selection":value.get("value"),"odds":odd,"bookmaker":book.get("name"),
+                      "source":"API-Football"})
+          paging=data.get("paging") or {}
+          total_pages=int(paging.get("total") or 1)
+          if page>=total_pages: break
       except Exception as e: print("API-Football odds skip",d,str(e))
     return fixtures,odds,predictions
 
@@ -160,7 +172,7 @@ def fetch_therundown():
         try:
           payload={"events":[]}
           # Keep request URLs bounded while retrieving all catalogued main markets.
-          chunks=[all_market_ids[i:i+30] for i in range(0,len(all_market_ids),30)]
+          chunks=[all_market_ids[i:i+12] for i in range(0,len(all_market_ids),12)]
           for market_chunk in chunks:
             params=urllib.parse.urlencode({
               "market_ids":",".join(market_chunk), "affiliate_ids":"19,22,23",
