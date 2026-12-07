@@ -112,9 +112,9 @@ function estimateSelectionProbability(analysis, market, selection, line='') {
   if(!model)return null;
   const m=String(market||'').toLowerCase(),s=String(selection||'').toLowerCase();
   if(/double chance/.test(m)){
-    if(/1x/.test(s))return round(model.oneXTwo.home+model.oneXTwo.draw);
-    if(/12/.test(s))return round(model.oneXTwo.home+model.oneXTwo.away);
-    if(/x2/.test(s))return round(model.oneXTwo.draw+model.oneXTwo.away);
+    if(/1x|home.*draw|gazd.*egal/.test(s))return round(model.oneXTwo.home+model.oneXTwo.draw);
+    if(/12|home.*away|gazd.*oaspet/.test(s))return round(model.oneXTwo.home+model.oneXTwo.away);
+    if(/x2|draw.*away|egal.*oaspet/.test(s))return round(model.oneXTwo.draw+model.oneXTwo.away);
   }
   if(/1x2|match result|match winner|moneyline|winner/.test(m)){
     if(/draw|tie|remiza|^x$/.test(s))return model.oneXTwo.draw;
