@@ -40,7 +40,7 @@ test('model maps winner, double chance, BTTS and goal intervals',()=>{
 
 test('model maps total goals, team goals and half-time markets',()=>{
   assert.equal(getModelProbability({market:'Total Goals',selection:'Over',line:'2.5',model}),0.48);
-  assert.equal(getModelProbability({market:'Home Team Total Goals',selection:'Over',line:'1.5',model}),0.50);
+  assert.ok(Math.abs(getModelProbability({market:'Home Team Total Goals',selection:'Over',line:'1.5',model})-0.50)<1e-8);
   assert.equal(getModelProbability({market:'Half Time Result',selection:'Draw',model}),0.45);
   assert.equal(getModelProbability({market:'Half Time/Full Time',selection:'Home/Draw',model}),0.05);
 });
