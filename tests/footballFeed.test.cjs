@@ -12,7 +12,8 @@ const model={
   goalIntervals:{'1-3':0.62,'1-4':0.78,'1-5':0.87,'2-4':0.51,'2-5':0.66,'2-6':0.74,'3-5':0.39,'3-6':0.48},
   homeGoals:{'0':0.15,'1':0.35,'2':0.30,'3':0.15,'4':0.05},
   awayGoals:{'0':0.30,'1':0.40,'2':0.20,'3':0.08,'4':0.02},
-  halfTime:{oneXTwo:{home:0.35,draw:0.45,away:0.20},btts:{yes:0.20,no:0.80},totalGoals:{'0.5':{over:0.35,under:0.65},'1.5':{over:0.12,under:0.88}}},
+  halfTime:{oneXTwo:{home:0.35,draw:0.45,away:0.20},btts:{yes:0.20,no:0.80},totalGoals:{'0.5':{over:0.35,under:0.65},'1.5':{over:0.12,under:0.88}},homeGoals:{'0':0.4,'1':0.5,'2':0.1},awayGoals:{'0':0.6,'1':0.3,'2':0.1},goalIntervals:{'1-3':0.6}},
+  secondHalf:{oneXTwo:{home:0.40,draw:0.30,away:0.30},btts:{yes:0.35,no:0.65},totalGoals:{'0.5':{over:0.45,under:0.55},'1.5':{over:0.2,under:0.8}},homeGoals:{'0':0.3,'1':0.5,'2':0.2},awayGoals:{'0':0.4,'1':0.4,'2':0.2},goalIntervals:{'1-3':0.7}},
   halfFullTime:{'1/1':0.25,'1/X':0.05,'1/2':0.02,'X/1':0.15,'X/X':0.20,'X/2':0.08,'2/1':0.05,'2/X':0.05,'2/2':0.15}
 };
 
@@ -42,6 +43,12 @@ test('model maps total goals, team goals and half-time markets',()=>{
   assert.equal(getModelProbability({market:'Home Team Total Goals',selection:'Over',line:'1.5',model}),0.50);
   assert.equal(getModelProbability({market:'Half Time Result',selection:'Draw',model}),0.45);
   assert.equal(getModelProbability({market:'Half Time/Full Time',selection:'Home/Draw',model}),0.05);
+});
+
+test('model maps second-half result, totals and goal intervals',()=>{
+  assert.equal(getModelProbability({market:'Match Winner',selection:'Home',period:'2nd Half',model,home:'Home FC',away:'Away FC'}),0.40);
+  assert.equal(getModelProbability({market:'Total Goals',selection:'Over',line:'0.5',period:'2nd Half',model}),0.45);
+  assert.equal(getModelProbability({market:'Goal Range',selection:'1-3 goals',period:'2nd Half',model}),0.70);
 });
 
 test('API-Football percentages are mapped separately from market odds',()=>{
