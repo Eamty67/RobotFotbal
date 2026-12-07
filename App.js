@@ -206,6 +206,20 @@ function collectPicks(events){
  }
  return out;
 }
+function enrichEventsWithFeed(events,feed){
+ const fixtures=arr(feed?.fixtures),intelligence=feed?.matchIntelligence||{};
+ return arr(events).map(ev=>{
+  const found=matchFixtureToEvent(ev,fixtures);
+  if(!found)return ev;
+  const f=found.fixture;
+  const key=String(f.date||'').slice(0,10)+'|'+String(f.home||f.teams?.home?.name||'')+'|'+String(f.away||f.teams?.away?.name||'');
+  const intel=intelligence[key]||null;
+  return {...ev,footballFixtureId:f.fixtureId??f.id??null,footballLeagueId:f.leagueId??null,
+   footballSeason:f.season??null,footballHomeTeamId:f.homeTeamId??f.teams?.home?.id??null,
+   footballAwayTeamId:f.awayTeamId??f.teams?.away?.id??null,feedMatch:f,
+   feedMatchConfidence:{home:found.homeSimilarity,away:found.awaySimilarity},matchIntelligence:intel};
+ });
+}
 function buildTickets(picks){
  const unique=[...new Map(arr(picks)
   .filter(p=>Number.isFinite(Number(p.odd))&&p.odd>=MIN_ODD&&p.odd<=MAX_ODD&&Number.isFinite(Number(p.prob))&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null)
@@ -273,6 +287,27 @@ function ticketSignature(t){return arr(t.legs).map(p=>String(p.eventId)+'|'+Stri
 function mergeTicketsUnique(list){const map=new Map();for(const t of arr(list)){const k=ticketSignature(t);if(!map.has(k))map.set(k,t);}return cleanExpiredTickets([...map.values()]);}
 export default function App(){
  const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[mateiKey,setMateiKey]=useState(''),[mateiKeySaved,setMateiKeySaved]=useState(false),[mateiMessages,setMateiMessages]=useState([{role:'model',text:'Salut! Eu sunt Matei, asistentul AI HUB FOTBAL. Întreabă-mă despre meciuri, echipe, statistici sau despre aplicație.'}]),[mateiInput,setMateiInput]=useState(''),[mateiListening,setMateiListening]=useState(false),[mateiThinking,setMateiThinking]=useState(false),[mateiVoiceStatus,setMateiVoiceStatus]=useState('Apasă microfonul și vorbește cu mine în română.'),[footballKey,setFootballKey]=useState(''),[footballSaved,setFootballSaved]=useState(false),[footballStatus,setFootballStatus]=useState('Cheia API-Football nu este configurată.'),[footballFeed,setFootballFeed]=useState(null),[footballFeedStatus,setFootballFeedStatus]=useState('Feed-ul statistic nu este încărcat.'),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('hub'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null),[manualTickets,setManualTickets]=useState([[],[]]),[manualMatchQuery,setManualMatchQuery]=useState(''),[manualMatchDate,setManualMatchDate]=useState(localDayKey()),[manualCalcMatches,setManualCalcMatches]=useState([]),[manualCalcSelectedId,setManualCalcSelectedId]=useState(null),[manualCalcStatus,setManualCalcStatus]=useState('Introdu echipele și data, apoi apasă CAUTĂ MECIUL PE INTERNET.');
+ const loadFootballFeed=async(force=false)=>{
+  let cached=null;
+  try{cached=JSON.parse(await AsyncStorage.getItem(STORE_FOOTBALL_FEED)||'null');}catch{}
+  const savedAt=Date.parse(cached?.savedAt||'');
+  if(!force&&cached?.data&&Number.isFinite(savedAt)&&Date.now()-savedAt<6*60*60*1000){
+   setFootballFeed(cached.data);setFootballFeedStatus('Feed statistic actualizat '+new Date(cached.data.generatedAt||cached.savedAt).toLocaleString()+'.');return cached.data;
+  }
+  try{
+   const response=await fetch(FOOTBALL_FEED_URL,{headers:{Accept:'application/json'}});
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   const data=await response.json();
+   if(!data||typeof data!=='object'||!Array.isArray(data.fixtures))throw new Error('Feed-ul nu conține lista de meciuri.');
+   const record={savedAt:new Date().toISOString(),data};
+   await AsyncStorage.setItem(STORE_FOOTBALL_FEED,JSON.stringify(record));
+   setFootballFeed(data);setFootballFeedStatus('Feed statistic actualizat '+new Date(data.generatedAt||record.savedAt).toLocaleString()+' · '+data.fixtures.length+' meciuri.');
+   return data;
+  }catch(e){
+   if(cached?.data){setFootballFeed(cached.data);setFootballFeedStatus('Feed offline; folosesc ultima copie salvată. '+e.message);return cached.data;}
+   setFootballFeedStatus('Feed statistic indisponibil: '+e.message);return null;
+  }
+ };
  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiVoiceStatus('Te ascult…');});
  useSpeechRecognitionEvent('end',()=>setMateiListening(false));
  useSpeechRecognitionEvent('error',event=>{setMateiListening(false);setMateiVoiceStatus('Microfon: '+(event.message||event.error||'recunoașterea vocală nu este disponibilă.'));});
