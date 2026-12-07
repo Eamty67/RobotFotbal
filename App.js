@@ -293,6 +293,23 @@ function enrichEventsWithFeed(events,feed){
    feedMatchConfidence:{home:found.homeSimilarity,away:found.awaySimilarity},matchIntelligence:intel};
  });
 }
+function mergeApiFootballFixture(old,row){
+ const fx=row?.fixture||{},status=fx.status||{},goals=row?.goals||{},score=row?.score||{};
+ const half=score.halftime||{},full=score.fulltime||{};
+ const statusText=status.long||status.short||old?.event_status||old?.status||'';
+ const oldScore=old?.score||{};
+ const home=fx.teams?.home,away=fx.teams?.away;
+ return {...(old||{}),event_status:statusText,status:statusText,apiFootballStatus:status.short||'',
+  event_date:fx.date||old?.event_date,
+  score:{...oldScore,score_home:goals.home??full.home??oldScore.score_home,
+    score_away:goals.away??full.away??oldScore.score_away,
+    halftime:{home:half.home??oldScore.halftime?.home,away:half.away??oldScore.halftime?.away},
+    fulltime:{home:full.home??goals.home??oldScore.fulltime?.home,away:full.away??goals.away??oldScore.fulltime?.away}},
+  score_home:goals.home??full.home??old?.score_home,
+  score_away:goals.away??full.away??old?.score_away,
+  teams:arr(old?.teams).length?old.teams:[{name:home?.name||'Gazde',is_home:true},{name:away?.name||'Oaspeți',is_away:true}]
+ };
+}
 function buildTickets(picks){
  const unique=[...new Map(arr(picks)
   .filter(p=>Number.isFinite(Number(p.odd))&&p.odd>=MIN_ODD&&p.odd<=MAX_ODD&&Number.isFinite(Number(p.prob))&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null)
