@@ -566,7 +566,7 @@ export default function App(){
      let availableIds=[];
      try{
       const catalog=await request('/sports/'+sid+'/markets/'+task.date);
-      const defs=arr(catalog?.markets||catalog?.market_definitions||catalog?.data?.markets||catalog?.data?.market_definitions||catalog?.data||catalog);
+      let defs=responseList(catalog,'markets');if(!defs.length)defs=responseList(catalog,'market_definitions');
       availableIds=[...new Set(defs.map(m=>String(m.market_id??m.id??'')).filter(id=>eligibleIdSet.has(id)))];
       marketCatalogCalls++;
      }catch(catalogError){
