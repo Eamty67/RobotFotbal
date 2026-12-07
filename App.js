@@ -417,6 +417,7 @@ export default function App(){
     setManualCalcMatches([]);setManualCalcStatus(msg);setStatus(msg);
     return;
    }
+   const feed=await loadFootballFeed(false);
    const detailed=[];
    for(const [id,baseEvent] of found){
     setProgress('Am găsit '+eventTeams(baseEvent).home+' – '+eventTeams(baseEvent).away+'. Încarc toate piețele și cotele disponibile…');
@@ -432,6 +433,7 @@ export default function App(){
     }catch(detailError){
      setStatus('Meci găsit. Nu am putut încărca toate piețele; afișez cotele returnate la căutarea meciului. '+detailError.message);
     }
+    fullEvent=enrichEventsWithFeed([fullEvent],feed)[0]||fullEvent;
     const rows=eventMarketRows(fullEvent,{includeAll:true,allowAnyOdds:true});
     detailed.push({event:fullEvent,score:tokens.length,teams:eventTeams(fullEvent),rowsCount:rows.length});
    }
@@ -447,7 +449,7 @@ export default function App(){
  };
  const addCalculatorSelection=(ticketIndex,event,row)=>{
   const t=eventTeams(event);
-  const p={eventId:event.event_id??event.id,match:t.home+' – '+t.away,selection:row.selection+(row.line!==''?' '+row.line:''),odd:row.odd,prob:Number.isFinite(row.prob)?row.prob:1/row.odd,probMethod:Number.isFinite(row.prob)?'no-vig':'implied',when:eventTime(event),marketId:row.marketId,market:row.market,book:row.book,state:'pending'};
+  const p={eventId:event.event_id??event.id,footballFixtureId:event.footballFixtureId??null,match:t.home+' – '+t.away,selection:row.selection+(row.line!==''?' '+row.line:''),odd:row.odd,prob:Number.isFinite(row.prob)?row.prob:1/row.odd,marketProb:Number.isFinite(row.prob)?row.prob:1/row.odd,modelProb:Number.isFinite(row.modelProb)?row.modelProb:null,modelVersion:event.matchIntelligence?.model?.modelVersion||null,modelMethod:Number.isFinite(row.modelProb)?'Poisson-Dixon-Coles':null,probMethod:Number.isFinite(row.prob)?'no-vig':'implied',when:eventTime(event),marketId:row.marketId,market:row.market,book:row.book,state:'pending'};
   addManualPick(ticketIndex,p);
  };
  const addManualPick=(ticketIndex,pick)=>{if(!isAllowedSavedPick(pick)){Alert.alert('Piață exclusă','Handicapul, spread-ul, intervalele neacceptate și totalurile extreme nu pot fi adăugate pe bilete.');return;}if(!Number.isFinite(Number(pick.odd))||Number(pick.odd)<=1){Alert.alert('Cotă invalidă','Selecția nu are o cotă zecimală validă mai mare decât 1,00.');return;}setManualTickets(prev=>{const next=[0,1].map(i=>arr(prev[i]));const list=next[ticketIndex];const duplicate=list.some(x=>String(x.eventId)===String(pick.eventId)&&String(x.market)===String(pick.market)&&String(x.selection)===String(pick.selection)&&String(x.book)===String(pick.book));if(duplicate){Alert.alert('Selecție existentă','Acest pariu este deja pe biletul ales.');return prev;}list.push(pick);AsyncStorage.setItem(STORE_MANUAL_TICKETS,JSON.stringify(next));Alert.alert('Adăugat','Selecția a fost adăugată pe biletul '+(ticketIndex+1)+'.');return next;});};
