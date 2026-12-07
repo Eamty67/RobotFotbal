@@ -254,7 +254,8 @@ function buildTickets(picks){
    beam=[...buckets.values()].flat().sort((a,b)=>b.lp-a.lp).slice(0,beamWidth);
    if(!beam.length)break;
   }
-  const ticketMax=ticketNo===2?Math.log(100):logMax;\n   const solutions=beam.filter(s=>s.legs.length>0&&s.legs.length<=MAX_LEGS&&s.lo>=logTarget&&s.lo<=ticketMax);
+  const ticketMax=ticketNo===2?Math.log(100):logMax;
+   const solutions=beam.filter(s=>s.legs.length>0&&s.legs.length<=MAX_LEGS&&s.lo>=logTarget&&s.lo<=ticketMax);
   solutions.sort((a,b)=>b.lp-a.lp);
   let chosen=null;
   for(const s of solutions){
