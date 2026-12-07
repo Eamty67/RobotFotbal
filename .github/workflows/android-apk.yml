@@ -2,7 +2,7 @@ name: Build AI HUB FOTBAL APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, rebuild/statistical-calculator-no-ai-2026-12-07]
   workflow_dispatch:
 
 jobs:
