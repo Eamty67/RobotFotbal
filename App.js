@@ -262,6 +262,19 @@ function mergeApiFootballStatistics(old,rows){
  const home=pick(homeName)||parsed[0]||null,away=pick(awayName)||parsed[1]||null;
  return {...(old||{}),apiStats:{home:toStats(home),away:toStats(away),updatedAt:new Date().toISOString()}};
 }
+function mergeApiFootballPlayers(old,rows){
+ const players={};
+ for(const team of arr(rows)){
+  for(const entry of arr(team.players)){
+   const player=entry.player||{},stats=arr(entry.statistics)[0]||{},goals=stats.goals||{},shots=stats.shots||{},cards=stats.cards||{};
+   if(!player.name)continue;
+   players[normalizeTeamName(player.name)]={name:player.name,goals:Number(goals.total??0),assists:Number(goals.assists??0),
+    shots:Number(shots.total??0),shotsOnTarget:Number(shots.on??0),yellowCards:Number(cards.yellow??0),
+    redCards:Number(cards.red??0),minutes:Number(stats.games?.minutes??0)};
+  }
+ }
+ return {...(old||{}),apiPlayerStats:players};
+}
 function buildTickets(picks){
  const unique=[...new Map(arr(picks)
   .filter(p=>Number.isFinite(Number(p.odd))&&p.odd>=MIN_ODD&&p.odd<=MAX_ODD&&Number.isFinite(Number(p.prob))&&p.prob>0&&p.prob<1&&p.eventId!==undefined&&p.eventId!==null)
@@ -359,7 +372,7 @@ export default function App(){
   try{cache=JSON.parse(await AsyncStorage.getItem(cacheKey)||'{}')||{};}catch{}
   const output=arr(events).map(e=>({...e}));
   const missing=output.filter(e=>e.footballFixtureId&&!e.matchIntelligence?.apiFootballPrediction&&!cache[String(e.footballFixtureId)]?.prediction);
-  let remaining=Math.max(0,10-used),updated=0;
+  let remaining=Math.max(0,5-used),updated=0;
   for(const event of output){
    const id=String(event.footballFixtureId||'');
    if(!id)continue;
@@ -380,8 +393,8 @@ export default function App(){
    }
    if(prediction)event.matchIntelligence={...(event.matchIntelligence||{}),apiFootballPrediction:prediction};
   }
-  if(updated)setFootballStatus('API-Football a completat '+updated+' predicții noi. Limită locală de siguranță: 10 solicitări/zi; folosite '+used+'.');
-  else if(missing.length&&remaining===0)setFootballStatus('Limita locală zilnică de predicții API-Football a fost atinsă (10/zi). Modelul statistic local rămâne disponibil.');
+  if(updated)setFootballStatus('API-Football a completat '+updated+' predicții noi. Limită locală de siguranță: 5 solicitări/zi; folosite '+used+'.');
+  else if(missing.length&&remaining===0)setFootballStatus('Limita locală zilnică de predicții API-Football a fost atinsă (5/zi). Modelul statistic local rămâne disponibil.');
   return output;
  };
  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiVoiceStatus('Te ascult…');});
