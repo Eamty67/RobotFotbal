@@ -26,10 +26,6 @@ def decimal_odds(price):
     p=safe_float(price)
     if p is None or p == 0: return None
     return 1 + (p/100 if p > 0 else 100/abs(p))
-def american_to_prob(price):
-    p=safe_float(price)
-    if p is None or p == 0: return None
-    return 100/(p+100) if p > 0 else abs(p)/(abs(p)+100)
 
 def fetch_open_matchday():
     leagues = {
@@ -248,6 +244,6 @@ def main():
     }
     target=DATA/"football-data.json"
     target.write_text(json.dumps(payload,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
-    print("Fixtures",len(fixtures),"results",len(results),"raw odds",len(odds),"AI/predictions: disabled")
+    print("Fixtures",len(fixtures),"results",len(results),"raw odds",len(odds),"statistical predictions: not generated")
 if __name__ == "__main__":
     main()
