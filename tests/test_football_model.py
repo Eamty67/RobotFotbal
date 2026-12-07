@@ -46,6 +46,10 @@ def test_poisson_dixon_coles_probabilities_are_valid():
     assert abs(sum(model["oneXTwo"].values()) - 1.0) < 1e-8
     assert abs(sum(model["halfFullTime"].values()) - 1.0) < 1e-8
     assert set(model["goalIntervals"]) == set(mi.ALLOWED_GOAL_RANGES)
+    assert set(model["halfTime"]["goalIntervals"]) == set(mi.ALLOWED_GOAL_RANGES)
+    assert set(model["secondHalf"]["goalIntervals"]) == set(mi.ALLOWED_GOAL_RANGES)
+    assert abs(sum(model["halfTime"]["oneXTwo"].values()) - 1.0) < 1e-8
+    assert abs(sum(model["secondHalf"]["oneXTwo"].values()) - 1.0) < 1e-8
     assert all(0.0 <= p <= 1.0 for p in model["goalIntervals"].values())
     assert abs(sum(model["homeGoals"].values()) - 1.0) < 1e-8
     assert abs(sum(model["awayGoals"].values()) - 1.0) < 1e-8
