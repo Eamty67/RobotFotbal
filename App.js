@@ -529,7 +529,7 @@ export default function App(){
     const mergedEvents=new Map();
     for(let offset=0;offset<availableIds.length;offset+=12){
      const batch=availableIds.slice(offset,offset+12);
-     const path='/sports/'+encodeURIComponent(String(sid))+'/events/'+date+'?market_ids='+encodeURIComponent(batch.join(','))+'&affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=false&hide_closed=true';
+     const path='/sports/'+encodeURIComponent(String(sid))+'/events/'+date+'?market_ids='+encodeURIComponent(batch.join(','))+'&affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=true&hide_closed=true';
      const data=await request(path);
      for(const ev of extractEvents(data)){
       const teams=eventTeams(ev);
@@ -560,7 +560,7 @@ export default function App(){
     setProgress('Am găsit '+eventTeams(baseEvent).home+' – '+eventTeams(baseEvent).away+'. Încarc toate piețele și cotele disponibile…');
     let fullEvent=baseEvent;
     try{
-     const detail=await request('/events/'+encodeURIComponent(id)+'/markets?affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=false&hide_closed=true');
+     const detail=await request('/events/'+encodeURIComponent(id)+'/markets?affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=true&hide_closed=true');
      const detailEvent=extractEvents(detail).find(x=>String(x.event_id??x.id??'')===id)||arr(detail?.events||detail?.data?.events)[0]||detail?.event||detail?.data;
      if(detailEvent&&typeof detailEvent==='object'){
       const merged={...baseEvent,...detailEvent};
@@ -755,7 +755,7 @@ export default function App(){
      for(let bi=0;bi<batches.length;bi++){
       const batch=batches[bi];
       setProgress('Citesc '+sportLabel(task.sp)+' · '+task.date+' · lot piețe '+(bi+1)+'/'+batches.length+' · '+(calls+1)+' solicitări de cote');
-      const path='/sports/'+sid+'/events/'+task.date+'?market_ids='+batch.join(',')+'&affiliate_ids='+BOOKS+'&main_line=false&hide_closed=true';
+      const path='/sports/'+sid+'/events/'+task.date+'?market_ids='+batch.join(',')+'&affiliate_ids='+BOOKS+'&main_line=true&hide_closed=true';
       const data=await request(path);
       calls++;marketsRequested+=batch.length;
       for(const event of extractEvents(data)){
@@ -809,7 +809,7 @@ export default function App(){
     const baseEvent=upcoming[i],id=String(baseEvent.event_id??baseEvent.id);
     setProgress('Actualizare cote și rezultate · '+(i+1)+'/'+upcoming.length+' · '+eventTeams(baseEvent).home+' – '+eventTeams(baseEvent).away);
     try{
-     const detail=await request('/events/'+encodeURIComponent(id)+'/markets?affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=false&hide_closed=true');
+     const detail=await request('/events/'+encodeURIComponent(id)+'/markets?affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=true&hide_closed=true');
      const detailEvent=extractEvents(detail).find(x=>String(x.event_id??x.id??'')===id)||detail?.event||detail?.data?.event||detail?.data;
      if(detailEvent&&typeof detailEvent==='object'){
       const merged={...baseEvent,...detailEvent};
@@ -848,7 +848,7 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
     const id=ids[i];
     setProgress('Verific meciul '+(i+1)+'/'+ids.length+' · '+id);
     try{
-     const detail=await request('/events/'+encodeURIComponent(id)+'/markets?affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=false&hide_closed=false');
+     const detail=await request('/events/'+encodeURIComponent(id)+'/markets?affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=true&hide_closed=false');
      const found=extractEvents(detail).find(e=>String(e.event_id??e.id)===id)||detail?.event||detail?.data?.event||detail?.data;
      if(found&&typeof found==='object'){
       const old=map.get(id)||{};
