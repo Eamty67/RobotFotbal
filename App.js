@@ -207,17 +207,15 @@ function collectPicks(events){
  return out;
 }
 function enrichEventsWithFeed(events,feed){
- const fixtures=arr(feed?.fixtures),intelligence=feed?.matchIntelligence||{};
+ const fixtures=arr(feed?.fixtures);
  return arr(events).map(ev=>{
   const found=matchFixtureToEvent(ev,fixtures);
   if(!found)return ev;
   const f=found.fixture;
-  const key=String(f.date||'').slice(0,10)+'|'+String(f.home||f.teams?.home?.name||'')+'|'+String(f.away||f.teams?.away?.name||'');
-  const intel=intelligence[key]||null;
   return {...ev,footballFixtureId:f.fixtureId??f.id??null,footballLeagueId:f.leagueId??null,
    footballSeason:f.season??null,footballHomeTeamId:f.homeTeamId??f.teams?.home?.id??null,
    footballAwayTeamId:f.awayTeamId??f.teams?.away?.id??null,feedMatch:f,
-   feedMatchConfidence:{home:found.homeSimilarity,away:found.awaySimilarity},matchIntelligence:intel};
+   feedMatchConfidence:{home:found.homeSimilarity,away:found.awaySimilarity}};
  });
 }
 function buildTickets(picks){
