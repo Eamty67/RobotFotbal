@@ -5,10 +5,14 @@ on:
     paths:
       - 'scripts/ai_engine.py'
       - 'scripts/match_intelligence.py'
+      - 'scripts/learning_engine.py'
       - '.github/workflows/daily-data.yml'
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+concurrency:
+  group: ai-hub-football-data-refresh
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
