@@ -2,7 +2,7 @@
 
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {normalizeTeamName,teamSimilarity,matchFixtureToEvent,getModelProbability}=require('../src/footballFeed.cjs');
+const {normalizeTeamName,teamSimilarity,matchFixtureToEvent,getModelProbability,getApiFootballProbability}=require('../src/footballFeed.cjs');
 
 const model={
   oneXTwo:{home:0.50,draw:0.25,away:0.25},
@@ -42,4 +42,12 @@ test('model maps total goals, team goals and half-time markets',()=>{
   assert.equal(getModelProbability({market:'Home Team Total Goals',selection:'Over',line:'1.5',model}),0.50);
   assert.equal(getModelProbability({market:'Half Time Result',selection:'Draw',model}),0.45);
   assert.equal(getModelProbability({market:'Half Time/Full Time',selection:'Home/Draw',model}),0.05);
+});
+
+test('API-Football percentages are mapped separately from market odds',()=>{
+  const apiFootballPrediction={predictions:{percent:{home:'50%',draw:'25%',away:'25%'}}};
+  assert.equal(getApiFootballProbability({market:'Match Winner',selection:'Home',apiFootballPrediction,home:'Home FC',away:'Away FC'}),0.50);
+  assert.equal(getApiFootballProbability({market:'1X2',selection:'Draw',apiFootballPrediction,home:'Home FC',away:'Away FC'}),0.25);
+  assert.equal(getApiFootballProbability({market:'Double Chance',selection:'1X',apiFootballPrediction}),0.75);
+  assert.equal(getApiFootballProbability({market:'Total Goals',selection:'Over',apiFootballPrediction}),null);
 });
