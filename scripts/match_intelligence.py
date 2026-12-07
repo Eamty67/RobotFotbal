@@ -223,9 +223,13 @@ def goal_model(home,away,results,competition,contexts):
     share=ctx["halfShare"]
     first=_score_matrix(lh*share,la*share,rho,8)
     second=_score_matrix(lh*(1-share),la*(1-share),rho,8)
-    hph,hpd,hpa,hbtts,ht_totals,_,_=_matrix_result(first)
+    hph,hpd,hpa,hbtts,ht_totals,ht_home_goals,ht_away_goals=_matrix_result(first)
     ht_total_probs={str(line):{"over":sum(p for total,p in ht_totals.items() if total>line),
                                "under":sum(p for total,p in ht_totals.items() if total<line)}
+                    for line in (0.5,1.5,2.5)}
+    sph,spd,spa,sbtts,sh_totals,sh_home_goals,sh_away_goals=_matrix_result(second)
+    sh_total_probs={str(line):{"over":sum(p for total,p in sh_totals.items() if total>line),
+                               "under":sum(p for total,p in sh_totals.items() if total<line)}
                     for line in (0.5,1.5,2.5)}
     htft={f"{ht}/{ft}":0.0 for ht in ("1","X","2") for ft in ("1","X","2")}
     for hh,row in enumerate(first):
@@ -245,7 +249,11 @@ def goal_model(home,away,results,competition,contexts):
       "totalGoals":total_goals,"goalIntervals":intervals,
       "homeGoals":home_goals,"awayGoals":away_goals,
       "halfTime":{"oneXTwo":{"home":hph,"draw":hpd,"away":hpa},
-                  "btts":{"yes":hbtts,"no":1-hbtts},"totalGoals":ht_total_probs},
+                  "btts":{"yes":hbtts,"no":1-hbtts},"totalGoals":ht_total_probs,
+                  "homeGoals":ht_home_goals,"awayGoals":ht_away_goals},
+      "secondHalf":{"oneXTwo":{"home":sph,"draw":spd,"away":spa},
+                    "btts":{"yes":sbtts,"no":1-sbtts},"totalGoals":sh_total_probs,
+                    "homeGoals":sh_home_goals,"awayGoals":sh_away_goals},
       "halfFullTime":htft,
       "modelContext":{"rho":rho,"halfShare":share,"leagueResults":ctx["sample"],
                       "homeRecentVenueMatches":home_rates["matches"],
