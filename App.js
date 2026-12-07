@@ -146,8 +146,79 @@ function eventMarketRows(ev,options={}){
  }
  return result;
 }
-function scoreInfo(e){const s=e?.score||{};const h=Number(s.score_home??s.home_score??e.score_home),a=Number(s.score_away??s.away_score??e.score_away);const st=norm(s.event_status||s.status||e.event_status||e.status||s.event_status_detail||'');return {h,a,st,final:/(final|complete|completed|ended|finished)/.test(st),void:/cancel|postpon|void/.test(st)};}
-function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams.*or|btts.*or|gg.*or|or.*3\+|or.*over.?2\.5/.test(m+' '+v)){const yes=(q.h>0&&q.a>0)||sum>=3;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/both teams|btts|gg/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals|range|interval/.test(m)){const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(range){const lo=Number(range[1]),hi=Number(range[2]);return sum>=lo&&sum<=hi?'won':'lost';}const x=v.match(/(over|under)\s*(\d+(?:[.,]\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
+function scoreInfo(e){
+ const s=e?.score||{},half=s.halftime||s.half_time||e?.halftime||e?.half_time||{};
+ const h=Number(s.score_home??s.home_score??s.fulltime?.home??e.score_home??e.goals?.home);
+ const a=Number(s.score_away??s.away_score??s.fulltime?.away??e.score_away??e.goals?.away);
+ const halfH=Number(half.home??s.score_home_1st_half??e.half_time_home??e.half_score_home);
+ const halfA=Number(half.away??s.score_away_1st_half??e.half_time_away??e.half_score_away);
+ const st=norm(s.event_status||s.status||e.event_status||e.status||e.fixture?.status?.long||e.fixture?.status?.short||s.event_status_detail||'');
+ return {h,a,halfH,halfA,st,final:/\b(ft|aet|pen|final|complete|completed|ended|finished|match finished)\b/.test(st),void:/cancel|postpon|void|abandon/.test(st)};
+}
+function settlePick(p,e){
+ const q=scoreInfo(e);
+ if(q.void)return 'void';
+ if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';
+ const m=norm(p.market),v=norm(p.selection),period=norm(p.period||''),context=m+' '+period;
+ const isHTFT=/half time\/full time|ht\/ft|half-time\/full-time/.test(context);
+ const isHT=!isHTFT&&/first half|1st half|half time|halftime|half-time|1st period/.test(context);
+ const isSH=/second half|2nd half|second period/.test(context);
+ if((isHT||isSH||isHTFT)&&(!Number.isFinite(q.halfH)||!Number.isFinite(q.halfA)))return 'pending';
+ const resultCode=(h,a)=>h>a?'1':h<a?'2':'x';
+ if(isHTFT){
+  const parts=v.match(/(home|away|draw|tie|1|x|2)\s*[\/-]\s*(home|away|draw|tie|1|x|2)/i);
+  if(!parts)return 'pending';
+  const token=x=>/^(home|1)$/.test(x)?'1':/^(away|2)$/.test(x)?'2':'x';
+  const actual=resultCode(q.halfH,q.halfA)+'/'+resultCode(q.h,q.a);
+  return token(parts[1])+'/'+token(parts[2])===actual?'won':'lost';
+ }
+ let h=q.h,a=q.a;
+ if(isHT){h=q.halfH;a=q.halfA;}
+ else if(isSH){h=q.h-q.halfH;a=q.a-q.halfA;if(h<0||a<0)return 'pending';}
+ const total=h+a,result=resultCode(h,a);
+ if(/both teams.*or|btts.*or|gg.*or|or.*3\+|or.*over.?2\.5/.test(m+' '+v)){
+  const yes=(h>0&&a>0)||total>=3;return (/no/.test(v)?!yes:yes)?'won':'lost';
+ }
+ if(/both teams|btts|gg/.test(m)){
+  const yes=h>0&&a>0;return (/no/.test(v)?!yes:yes)?'won':'lost';
+ }
+ if(/double chance/.test(m)){
+  const selected=v.replace(/[^1x2]/g,'');
+  const valid=selected.includes(result)||(selected==='1x'&&result==='x')||(selected==='x2'&&result==='x')||(selected==='12'&&result!=='x');
+  return valid?'won':'lost';
+ }
+ if(/team total|team goals|home goals|away goals/.test(m)){
+  const side=/away|visitor|oaspet/.test(m+' '+v)?a:h;
+  const line=Number((v.match(/(?:over|under|peste|sub)\s*(\d+(?:[.,]\d+)?)/i)||[])[1]?.replace(',','.'));
+  if(!Number.isFinite(line))return 'pending';
+  if(side===line)return 'void';
+  return (/over|peste/.test(v)?side>line:side<line)?'won':'lost';
+ }
+ if(/exact goals|total goals exact/.test(m)){
+  const exact=Number((v.match(/\d+/)||[])[0]);
+  return Number.isFinite(exact)?(total===exact?'won':'lost'):'pending';
+ }
+ if(/total|goals|range|interval/.test(m)){
+  const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);
+  if(range){const lo=Number(range[1]),hi=Number(range[2]);return total>=lo&&total<=hi?'won':'lost';}
+  const x=v.match(/(over|under|peste|sub)\s*(\d+(?:[.,]\d+)?)/i);
+  if(x){const line=Number(x[2].replace(',','.'));if(total===line)return 'void';return (/(over|peste)/.test(x[1])?total>line:total<line)?'won':'lost';}
+ }
+ if(/moneyline|winner|1x2|match result|full.?time result|half.?time result/.test(m)){
+  const r=resultCode(h,a);
+  if(/draw|tie/.test(v))return r==='x'?'won':'lost';
+  if(/home/.test(v))return r==='1'?'won':'lost';
+  if(/away/.test(v))return r==='2'?'won':'lost';
+  const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||'');
+  const away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');
+  if(home&&v.includes(home))return r==='1'?'won':'lost';
+  if(away&&v.includes(away))return r==='2'?'won':'lost';
+  if(/^1$/.test(v))return r==='1'?'won':'lost';
+  if(/^2$/.test(v))return r==='2'?'won':'lost';
+  if(/^x$/.test(v))return r==='x'?'won':'lost';
+ }
+ return 'pending';
+}
 function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.includes('lost'))return 'lost';if(s.length&&s.every(x=>x==='won'||x==='void'))return s.includes('won')?'won':'void';return 'pending';}
 
 const arr=x=>Array.isArray(x)?x:[];
