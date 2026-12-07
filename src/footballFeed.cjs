@@ -148,6 +148,29 @@ function getModelProbability({market,selection,line,period,model,home,away}={}){
   return null;
 }
 
+function parsePercent(value){
+  const n=Number(String(value??'').replace('%','').trim());
+  return Number.isFinite(n)&&n>=0&&n<=100?n/100:null;
+}
+function getApiFootballProbability({market,selection,apiFootballPrediction,home,away}={}){
+  const m=String(market||'').toLowerCase(),s=String(selection||'').toLowerCase();
+  const data=apiFootballPrediction?.predictions||apiFootballPrediction||{};
+  const percent=data.percent||{};
+  const h=parsePercent(percent.home),d=parsePercent(percent.draw),a=parsePercent(percent.away);
+  if(h===null||d===null||a===null)return null;
+  if(/double chance/.test(m)){
+    if(/1x|home.*draw/.test(s))return h+d;
+    if(/12|home.*away/.test(s))return h+a;
+    if(/x2|draw.*away/.test(s))return d+a;
+    return null;
+  }
+  if(/1x2|match result|match winner|moneyline|winner|full.?time result/.test(m)){
+    const token=resultToken(s,home,away);
+    return token==='1'?h:token==='X'?d:token==='2'?a:null;
+  }
+  return null;
+}
+
 function sum(a,b){return Number.isFinite(a)&&Number.isFinite(b)?a+b:null;}
 
-module.exports={normalizeTeamName,teamSimilarity,matchFixtureToEvent,getModelProbability};
+module.exports={normalizeTeamName,teamSimilarity,matchFixtureToEvent,getModelProbability,getApiFootballProbability};
