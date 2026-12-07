@@ -24,8 +24,8 @@ MARKETS=[
 ("EXACT_GOALS","Număr exact de goluri"),("GOAL_INTERVAL","Interval goluri"),
 ("CORNERS_TOTAL_7_5","Total cornere 7.5"),("CORNERS_TOTAL_8_5","Total cornere 8.5"),
 ("CORNERS_TOTAL_9_5","Total cornere 9.5"),("HOME_CORNERS","Cornere gazde"),
-("AWAY_CORNERS","Cornere oaspeți"),("CORNERS_HT","Cornere prima repriză"),
-("CARDS_TOTAL_2_5","Total cartonașe 2.5"),("CARDS_TOTAL_3_5","Total cartonașe 3.5"),
+("AWAY_CORNERS","Cornere oaspeți"),("CORNERS_HT","Cornere prima repriză"),("CORNERS_SH","Cornere repriza a doua"),
+("CARDS_TOTAL_2_5","Total cartonașe 2.5"),("CARDS_TOTAL_3_5","Total cartonașe 3.5"),("CARDS_HT","Cartonașe prima repriză"),("CARDS_SH","Cartonașe repriza a doua"),
 ("HOME_CARDS","Cartonașe gazde"),("AWAY_CARDS","Cartonașe oaspeți"),
 ("RED_CARD","Cartonaș roșu în meci"),("PLAYER_TO_SCORE","Jucător marchează"),
 ("PLAYER_SHOTS","Șuturi jucător"),("PLAYER_SHOTS_ON_TARGET","Șuturi pe poartă jucător"),
@@ -309,37 +309,63 @@ def market_matches(code,name,selection):
     name=name.casefold(); selection=selection.casefold()
     combined=name+" "+selection
     if any(term in combined for term in ("handicap","spread","correct score","exact score","winning margin")): return False
-    if code=="1X2": return any(x in name for x in ("match winner","1x2","fulltime result","full time result"))
-    if code=="DOUBLE_CHANCE": return "double chance" in name
-    if code=="DRAW_NO_BET": return "draw no bet" in name
+    first=any(x in name for x in ("1st half","first half","half time","halftime","half-time"))
+    second=any(x in name for x in ("2nd half","second half","second period"))
+    full=not first and not second
+    if code=="1X2": return full and any(x in name for x in ("match winner","1x2","fulltime result","full time result"))
+    if code=="DOUBLE_CHANCE": return full and "double chance" in name
+    if code=="DRAW_NO_BET": return full and "draw no bet" in name
     if code.startswith("TOTAL_GOALS_"):
         line=code.replace("TOTAL_GOALS_","").replace("_",".")
-        return any(x in name for x in ("over/under","goals over","total goals")) and line in selection
-    if code=="BTTS": return "both teams score" in name or "both teams to score" in name
-    if code in ("HOME_GOALS","AWAY_GOALS"): return ("team total" in name or "team goals" in name) and (("home" in selection) if code=="HOME_GOALS" else ("away" in selection))
-    if code.endswith("CLEAN_SHEET"): return "clean sheet" in name and (("home" in selection) if code.startswith("HOME") else ("away" in selection))
-    if code=="HT_1X2": return ("half" in name or "1st half" in name or "first half" in name) and any(x in name for x in ("match winner","result","1x2"))
-    if code=="HT_DOUBLE_CHANCE": return ("half" in name or "1st half" in name or "first half" in name) and "double chance" in name
-    if code=="HT_BTTS": return ("half" in name or "1st half" in name or "first half" in name) and "both teams" in name
+        return full and any(x in name for x in ("over/under","goals over","total goals")) and line in selection
+    if code=="BTTS": return full and ("both teams score" in name or "both teams to score" in name)
+    if code in ("HOME_GOALS","AWAY_GOALS"):
+        return full and ("team total" in name or "team goals" in name) and (("home" in selection) if code=="HOME_GOALS" else ("away" in selection))
+    if code.endswith("CLEAN_SHEET"): return full and "clean sheet" in name and (("home" in selection) if code.startswith("HOME") else ("away" in selection))
+    if code=="HT_1X2": return first and any(x in name for x in ("match winner","result","1x2"))
+    if code=="HT_DOUBLE_CHANCE": return first and "double chance" in name
+    if code=="HT_BTTS": return first and "both teams" in name
     if code.startswith("HT_TOTAL_"):
         line=code.replace("HT_TOTAL_","").replace("_",".")
-        return ("half" in name or "1st half" in name or "first half" in name) and any(x in name for x in ("over/under","total goals")) and line in selection
+        return first and any(x in name for x in ("over/under","total goals")) and line in selection
+    if code=="HT_GOAL_INTERVAL":
+        allowed={"1-3","1-4","1-5","2-4","2-5","2-6","3-5","3-6"}
+        ranges={a+"-"+b for a,b in re.findall(r"(?<!\d)(\d{1,2})\s*(?:[-–]|to|p[aă]n[aă]\s+la)\s*(\d{1,2})(?!\d)",combined)}
+        return first and bool(ranges & allowed)
     if code=="HT_FT": return "half time/full time" in name or "ht/ft" in name
-    if code in ("GOAL_FIRST","GOAL_LAST"): return ("first goal" if code=="GOAL_FIRST" else "last goal") in name
+    if code=="SH_1X2": return second and any(x in name for x in ("match winner","result","1x2"))
+    if code=="SH_DOUBLE_CHANCE": return second and "double chance" in name
+    if code=="SH_BTTS": return second and "both teams" in name
+    if code.startswith("SH_TOTAL_"):
+        line=code.replace("SH_TOTAL_","").replace("_",".")
+        return second and any(x in name for x in ("over/under","total goals")) and line in selection
+    if code=="SH_GOAL_INTERVAL":
+        allowed={"1-3","1-4","1-5","2-4","2-5","2-6","3-5","3-6"}
+        ranges={a+"-"+b for a,b in re.findall(r"(?<!\d)(\d{1,2})\s*(?:[-–]|to|p[aă]n[aă]\s+la)\s*(\d{1,2})(?!\d)",combined)}
+        return second and bool(ranges & allowed)
+    if code in ("SH_HOME_GOALS","SH_AWAY_GOALS"):
+        return second and ("team total" in name or "team goals" in name) and (("home" in selection) if code=="SH_HOME_GOALS" else ("away" in selection))
+    if code=="GOAL_FIRST": return "first goal" in name
+    if code=="GOAL_LAST": return "last goal" in name
     if code=="EXACT_GOALS": return "exact goals" in name or "total goals exact" in name
     if code=="GOAL_INTERVAL":
         allowed={"1-3","1-4","1-5","2-4","2-5","2-6","3-5","3-6"}
-        ranges={a+"-"+b for a,b in __import__("re").findall(r"(?<!\d)(\d{1,2})\s*(?:[-–]|to|p[aă]n[aă]\s+la)\s*(\d{1,2})(?!\d)",combined)}
-        return bool(ranges & allowed)
+        ranges={a+"-"+b for a,b in re.findall(r"(?<!\d)(\d{1,2})\s*(?:[-–]|to|p[aă]n[aă]\s+la)\s*(\d{1,2})(?!\d)",combined)}
+        return full and bool(ranges & allowed)
     if code.startswith("CORNERS_TOTAL_"):
         line=code.replace("CORNERS_TOTAL_","").replace("_",".")
-        return "corner" in name and any(x in name for x in ("over/under","total")) and line in selection
-    if code in ("HOME_CORNERS","AWAY_CORNERS"): return "team corners" in name and (("home" in selection) if code=="HOME_CORNERS" else ("away" in selection))
-    if code=="CORNERS_HT": return "corner" in name and ("half" in name or "1st half" in name)
+        return full and "corner" in name and any(x in name for x in ("over/under","total")) and line in selection
+    if code in ("HOME_CORNERS","AWAY_CORNERS"):
+        return full and "team corners" in name and (("home" in selection) if code=="HOME_CORNERS" else ("away" in selection))
+    if code=="CORNERS_HT": return first and "corner" in name
+    if code=="CORNERS_SH": return second and "corner" in name
     if code.startswith("CARDS_TOTAL_"):
         line=code.replace("CARDS_TOTAL_","").replace("_",".")
-        return any(x in name for x in ("card","booking")) and any(x in name for x in ("over/under","total")) and line in selection
-    if code in ("HOME_CARDS","AWAY_CARDS"): return ("team cards" in name or "team bookings" in name) and (("home" in selection) if code=="HOME_CARDS" else ("away" in selection))
+        return full and any(x in name for x in ("card","booking")) and any(x in name for x in ("over/under","total")) and line in selection
+    if code in ("HOME_CARDS","AWAY_CARDS"):
+        return full and ("team cards" in name or "team bookings" in name) and (("home" in selection) if code=="HOME_CARDS" else ("away" in selection))
+    if code=="CARDS_HT": return first and any(x in name for x in ("card","booking"))
+    if code=="CARDS_SH": return second and any(x in name for x in ("card","booking"))
     if code=="RED_CARD": return "red card" in name
     if code=="PLAYER_TO_SCORE": return "player" in name and any(x in name for x in ("score","goalscorer"))
     if code=="PLAYER_SHOTS": return "player" in name and "shot" in name and "target" not in name
