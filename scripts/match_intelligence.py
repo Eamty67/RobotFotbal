@@ -2,7 +2,7 @@
 """Periodic per-match intelligence enrichment for AI HUB FOTBAL.
 Uses API-Football only when its key is configured; all missing coverage is explicit.
 """
-import os, json, urllib.request, urllib.parse, datetime, math
+import os, json, urllib.request, urllib.parse, datetime, math, re, unicodedata, difflib
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 FEED=ROOT/"data"/"football-data.json"
@@ -40,6 +40,36 @@ def api(path, params):
     req=urllib.request.Request(BASE+path+"?"+q,headers={"x-apisports-key":KEY,"User-Agent":UA})
     with urllib.request.urlopen(req,timeout=22) as r: return json.loads(r.read().decode("utf-8"))
 
+TEAM_ALIASES={
+    "man utd":"manchester united","man united":"manchester united",
+    "man city":"manchester city","spurs":"tottenham",
+    "tottenham hotspur":"tottenham","barca":"barcelona",
+    "psg":"paris saint germain","inter":"inter milan",
+    "bayern":"bayern munich","atletico":"atletico madrid",
+    "atleti":"atletico madrid","wolves":"wolverhampton",
+    "wolverhampton wanderers":"wolverhampton","newcastle utd":"newcastle united",
+    "athletic club":"athletic bilbao","ac milan":"milan","as roma":"roma",
+    "ssc napoli":"napoli","bayer leverkusen":"leverkusen",
+    "borussia dortmund":"dortmund","sevilla fc":"sevilla",
+    "malaga cf":"malaga","rcd espanyol":"espanyol",
+    "rcd espanyol de barcelona":"espanyol","sporting cp":"sporting"
+}
+
+def normalize_team(value):
+    text=unicodedata.normalize("NFKD",str(value or "")).encode("ascii","ignore").decode("ascii").casefold()
+    text=re.sub(r"\b(de|del|fc|cf|afc|ac|sc|fk|rcd|rc|ssc|club|football|the)\b"," ",text)
+    text=" ".join(text.replace("&"," and ").replace("."," ").replace("-"," ").split())
+    return TEAM_ALIASES.get(text,text)
+
+def same_team(a,b):
+    x=normalize_team(a); y=normalize_team(b)
+    if not x or not y: return False
+    if x==y: return True
+    ratio=difflib.SequenceMatcher(None,x,y).ratio()
+    xt=set(x.split()); yt=set(y.split())
+    overlap=len(xt&yt)/max(1,len(xt|yt))
+    return ratio>=0.88 or overlap>=0.80
+
 def n(v):
     try: return float(v)
     except Exception: return None
@@ -47,10 +77,10 @@ def n(v):
 def recent_form(team, results, limit=10):
     rows=[]
     for r in results:
-        if r.get("home")==team or r.get("away")==team:
+        if same_team(r.get("home"),team) or same_team(r.get("away"),team):
             hg=n(r.get("homeGoals")); ag=n(r.get("awayGoals"))
             if hg is None or ag is None: continue
-            home=r.get("home")==team
+            home=same_team(r.get("home"),team)
             gf,ga=(hg,ag) if home else (ag,hg)
             rows.append((r.get("date",""),gf,ga,r))
     rows.sort(key=lambda x:x[0],reverse=True); rows=rows[:limit]
@@ -68,12 +98,12 @@ def recent_form(team, results, limit=10):
       "lastMatches":[{"date":x[0],"gf":int(x[1]),"ga":int(x[2])} for x in rows]}
 
 def h2h_form(home,away,results,limit=8):
-    rows=[r for r in results if {r.get("home"),r.get("away")}=={home,away} and n(r.get("homeGoals")) is not None and n(r.get("awayGoals")) is not None]
+    rows=[r for r in results if ((same_team(r.get("home"),home) and same_team(r.get("away"),away)) or (same_team(r.get("home"),away) and same_team(r.get("away"),home))) and n(r.get("homeGoals")) is not None and n(r.get("awayGoals")) is not None]
     rows.sort(key=lambda x:x.get("date",""),reverse=True); rows=rows[:limit]
     if not rows: return {"matches":0,"status":"fără istoric direct disponibil"}
-    return {"matches":len(rows),"homeWins":sum(1 for r in rows if r["home"]==home and n(r.get("homeGoals"))>n(r.get("awayGoals"))),
+    return {"matches":len(rows),"homeWins":sum(1 for r in rows if same_team(r["home"],home) and n(r.get("homeGoals"))>n(r.get("awayGoals"))),
       "draws":sum(1 for r in rows if n(r.get("homeGoals"))==n(r.get("awayGoals"))),
-      "awayWins":sum(1 for r in rows if r["home"]==away and n(r.get("homeGoals"))>n(r.get("awayGoals"))),
+      "awayWins":sum(1 for r in rows if same_team(r["home"],away) and n(r.get("homeGoals"))>n(r.get("awayGoals"))),
       "goals":[{"date":r.get("date"),"home":r.get("home"),"away":r.get("away"),
                 "score":str(r.get("homeGoals"))+"-"+str(r.get("awayGoals"))} for r in rows]}
 
@@ -156,10 +186,10 @@ def _team_venue_rates(team,venue,results,competition,prior_for,prior_against):
         goals=_score_row(row)
         if not goals: continue
         hg,ag=goals
-        if row.get("home")==team:
+        if same_team(row.get("home"),team):
             item=(row.get("date",""),hg,ag,1.0)
             (primary if venue=="home" else secondary).append(item)
-        elif row.get("away")==team:
+        elif same_team(row.get("away"),team):
             item=(row.get("date",""),ag,hg,1.0)
             (primary if venue=="away" else secondary).append(item)
     primary.sort(key=lambda x:x[0],reverse=True)
