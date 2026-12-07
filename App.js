@@ -1,5 +1,5 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet, Linking} from 'react-native';
+import React, {useEffect, useMemo, useState, useRef} from 'react';
+import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet, Linking, AppState} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as Speech from 'expo-speech';
@@ -377,6 +377,7 @@ function ticketSignature(t){return arr(t.legs).map(p=>String(p.eventId)+'|'+Stri
 function mergeTicketsUnique(list){const map=new Map();for(const t of arr(list)){const k=ticketSignature(t);if(!map.has(k))map.set(k,t);}return cleanExpiredTickets([...map.values()]);}
 export default function App(){
  const [key,setKey]=useState(''),[saved,setSaved]=useState(false),[mateiKey,setMateiKey]=useState(''),[mateiKeySaved,setMateiKeySaved]=useState(false),[mateiMessages,setMateiMessages]=useState([{role:'model',text:'Salut! Eu sunt Matei, asistentul AI HUB FOTBAL. Întreabă-mă despre meciuri, echipe, statistici sau despre aplicație.'}]),[mateiInput,setMateiInput]=useState(''),[mateiListening,setMateiListening]=useState(false),[mateiThinking,setMateiThinking]=useState(false),[mateiVoiceStatus,setMateiVoiceStatus]=useState('Apasă microfonul și vorbește cu mine în română.'),[footballKey,setFootballKey]=useState(''),[footballSaved,setFootballSaved]=useState(false),[footballStatus,setFootballStatus]=useState('Cheia API-Football nu este configurată.'),[footballFeed,setFootballFeed]=useState(null),[footballFeedStatus,setFootballFeedStatus]=useState('Feed-ul statistic nu este încărcat.'),[busy,setBusy]=useState(false),[status,setStatus]=useState('Introdu cheia TheRundown API v2 pentru a începe.'),[sports,setSports]=useState([]),[markets,setMarkets]=useState([]),[events,setEvents]=useState([]),[tickets,setTickets]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('hub'),[catalogCount,setCatalogCount]=useState(0),[eligibleCount,setEligibleCount]=useState(0),[lastUpdate,setLastUpdate]=useState(''),[progress,setProgress]=useState(''),[savedTickets,setSavedTickets]=useState([]),[savedMatches,setSavedMatches]=useState([]),[selectedEventId,setSelectedEventId]=useState(null),[manualTickets,setManualTickets]=useState([[],[]]),[manualMatchQuery,setManualMatchQuery]=useState(''),[manualMatchDate,setManualMatchDate]=useState(localDayKey()),[manualCalcMatches,setManualCalcMatches]=useState([]),[showMarketCatalog,setShowMarketCatalog]=useState(false),[manualCalcSelectedId,setManualCalcSelectedId]=useState(null),[manualCalcStatus,setManualCalcStatus]=useState('Introdu echipele și data, apoi apasă CAUTĂ MECIUL PE INTERNET.');
+ const autoVerifyRunningRef=useRef(false),lastAutoVerifyRef=useRef(0);
  const loadFootballFeed=async(force=false)=>{
   let cached=null;
   try{cached=JSON.parse(await AsyncStorage.getItem(STORE_FOOTBALL_FEED)||'null');}catch{}
@@ -819,9 +820,9 @@ export default function App(){
 const openPopularMatches=async()=>{try{await Linking.openURL('https://www.actionnetwork.com/soccer/public-betting');}catch(e){Alert.alert('Sursa nu poate fi deschisă','Deschide manual https://www.actionnetwork.com/soccer/public-betting');}};
   const generateManual=async()=>{if(busy)return;const source=[...new Map([...events,...savedMatches].filter(e=>e&&e.event_id!==undefined).map(e=>[String(e.event_id),e])).values()];if(!source.length){Alert.alert('Nu există meciuri','Scanează mai întâi meciurile și încarcă datele cu cote.');return;}setBusy(true);setProgress('Construiesc biletele din meciurile deja salvate. Nu se apelează API-ul…');try{const picks=collectPicks(source),built=buildTickets(picks);if(!built.length){setTickets([]);setStatus('Nu se poate construi niciun bilet care să respecte simultan cota totală minimă 40, cotele individuale între 1.10 și 1.50 și maximum 30 selecții. Nu au fost inventate selecții.');return;}const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));await archiveGeneratedTickets(added);const stored=mergeTicketsUnique([...added,...savedTickets]);setSavedTickets(stored);await AsyncStorage.setItem(STORE_TICKETS,JSON.stringify(stored));setTickets(built);setStatus('Generare manuală terminată: '+built.length+' bilete complete din '+source.length+' meciuri salvate și '+picks.length+' selecții eligibile.');setTab('analiza');}catch(e){setStatus('Eroare la generarea manuală: '+e.message);}finally{setProgress('');setBusy(false);}};
  const deleteAllTickets=()=>{Alert.alert('Ștergi toate biletele?','Vor fi șterse biletele generate și toate cele trei bilete personale salvate pe acest telefon. Istoricul arhivat nu va fi modificat.',[{text:'ANULEAZĂ',style:'cancel'},{text:'ȘTERGE TOATE',style:'destructive',onPress:async()=>{try{setTickets([]);setSavedTickets([]);setSavedMatches([]);setManualTickets([[],[]]);await AsyncStorage.multiRemove([STORE_TICKETS,STORE_MATCHES,STORE_MANUAL_TICKETS]);setStatus('Toate biletele active și selecțiile personale au fost șterse. Istoricul arhivat a fost păstrat.');}catch(e){setStatus('Eroare la ștergerea biletelor: '+e.message);}}}]);};
- const verifySaved=async()=>{
+ const verifySaved=async({silent=false}={})=>{
   const manualLegs=manualTickets.flatMap((legs,ticketIndex)=>arr(legs).map((p,pickIndex)=>({...p,_manualTicket:ticketIndex,_manualPick:pickIndex})));
-  if(!savedTickets.length&&!manualLegs.length)return Alert.alert('Nu există bilete','Nu ai bilete generate sau manuale de verificat.');
+  if(!savedTickets.length&&!manualLegs.length){if(!silent)Alert.alert('Nu există bilete','Nu ai bilete generate sau manuale de verificat.');return;}
   setBusy(true);setProgress('Verific online rezultatele tuturor biletelor…');
   let checked=0,updatedCount=0,failed=0;
   try{
@@ -907,6 +908,19 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
   }catch(e){setProgress('');setStatus('Verificare întreruptă: '+e.message+'. Rezultatele deja primite au fost păstrate la următoarea verificare.');}
   finally{setBusy(false);}
  };
+ const runAutoVerify=async()=>{
+  if(autoVerifyRunningRef.current||busy||Date.now()-lastAutoVerifyRef.current<10*60*1000)return;
+  if(!savedTickets.length&&!manualTickets.some(x=>arr(x).length))return;
+  lastAutoVerifyRef.current=Date.now();autoVerifyRunningRef.current=true;
+  try{await verifySaved({silent:true});}finally{autoVerifyRunningRef.current=false;}
+ };
+ useEffect(()=>{
+  let alive=true;
+  const initial=setTimeout(()=>{if(alive)runAutoVerify();},15000);
+  const interval=setInterval(()=>{if(alive)runAutoVerify();},30*60*1000);
+  const subscription=AppState.addEventListener('change',state=>{if(state==='active'&&alive)runAutoVerify();});
+  return ()=>{alive=false;clearTimeout(initial);clearInterval(interval);subscription?.remove?.();};
+ },[savedTickets,manualTickets,footballKey,busy]);
  const dotColor=s=>s==='won'?'#35d17b':s==='lost'?'#ff5252':s==='void'?'#aab4c0':'#ffd34e';
  const dotLabel=s=>s==='won'?'CÂȘTIGAT':s==='lost'?'PIERDUT':s==='void'?'ANULAT':'ÎN AȘTEPTARE';
  const archiveGeneratedTickets=async(added)=>{if(!arr(added).length)return;const old=JSON.parse(await AsyncStorage.getItem('history')||'[]');const known=new Set(old.flatMap(b=>arr(b.tickets).map(ticketSignature)));const fresh=added.filter(t=>!known.has(ticketSignature(t)));if(!fresh.length)return;const next=[{savedAt:new Date().toISOString(),tickets:fresh},...old].slice(0,2000);await AsyncStorage.setItem('history',JSON.stringify(next));setHistory(next);};
