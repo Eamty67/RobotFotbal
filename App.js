@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Speech from 'expo-speech';
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from 'expo-speech-recognition';
 const {isForbiddenMarket,isIntervalMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket,isCoreFallbackMarket}=require('./src/marketRules.cjs');
-const {matchFixtureToEvent,getModelProbability,getApiFootballProbability}=require('./src/footballFeed.cjs');
+const {matchFixtureToEvent,getModelProbability,getApiFootballProbability,normalizeTeamName}=require('./src/footballFeed.cjs');
 const {scoreInfo,settlePick}=require('./src/settlement.cjs');
 
 const BASE='https://therundown.io/api/v2';
@@ -237,6 +237,30 @@ function mergeApiFootballFixture(old,row){
   score_away:goals.away??full.away??old?.score_away,
   teams:arr(old?.teams).length?old.teams:[{name:home?.name||'Gazde',is_home:true},{name:away?.name||'Oaspeți',is_away:true}]
  };
+}
+function mergeApiFootballStatistics(old,rows){
+ const records=arr(rows);
+ const eventTeamsList=arr(old?.teams);
+ const homeName=eventTeamsList.find(t=>t.is_home===true)?.name||old?.home_team||'';
+ const awayName=eventTeamsList.find(t=>t.is_away===true)?.name||old?.away_team||'';
+ const parsed=records.map(record=>{
+  const values={};
+  for(const item of arr(record.statistics)){
+   const key=norm(item.type).replace(/[^a-z]/g,'');
+   const value=item.value===null||item.value===undefined?null:Number(String(item.value).replace('%',''));
+   values[key]=Number.isFinite(value)?value:null;
+  }
+  return {name:record.team?.name||'',values};
+ });
+ const pick=name=>parsed.find(x=>normalizeTeamName(x.name)===normalizeTeamName(name))||null;
+ const toStats=record=>{
+  const v=record?.values||{};
+  return {corners:v.cornerkicks??null,yellowCards:v.yellowcards??null,redCards:v.redcards??null,
+   offsides:v.offsides??null,saves:v.goalkeepersaves??null,shotsOnTarget:v.shotsongoal??null,
+   shots:v.totalshots??null,fouls:v.fouls??null};
+ };
+ const home=pick(homeName)||parsed[0]||null,away=pick(awayName)||parsed[1]||null;
+ return {...(old||{}),apiStats:{home:toStats(home),away:toStats(away),updatedAt:new Date().toISOString()}};
 }
 function buildTickets(picks){
  const unique=[...new Map(arr(picks)
