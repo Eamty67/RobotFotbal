@@ -101,6 +101,14 @@ def fetch_api_football():
       except Exception as e: print("API-Football odds skip",d,str(e))
     return fixtures,odds
 
+LAST_RUNDOWN_REQUEST = 0.0
+def rundown_json(url, headers=None, timeout=25):
+    global LAST_RUNDOWN_REQUEST
+    wait=max(0.0,1.25-(time.monotonic()-LAST_RUNDOWN_REQUEST))
+    if wait: time.sleep(wait)
+    LAST_RUNDOWN_REQUEST=time.monotonic()
+    return get_json(url,headers,timeout)
+
 def fetch_therundown():
     """Fetch TheRundown V2 soccer odds only for dates that actually have fixtures."""
     key=os.getenv("THERUNDOWN_API_KEY")
@@ -111,7 +119,7 @@ def fetch_therundown():
     headers={"X-TheRundown-Key":key}
     ids=",".join(str(x[0]) for x in sports)
     try:
-      date_payload=get_json("https://therundown.io/api/v2/sports/dates?"+
+      date_payload=rundown_json("https://therundown.io/api/v2/sports/dates?"+
         urllib.parse.urlencode({"sport_ids":ids,"format":"epoch","exclude_canceled":"true"}),
         headers,timeout=12)
     except Exception as e:
