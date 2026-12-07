@@ -120,12 +120,14 @@ def _settle_one(previous,results,samples,seen):
 def build_calibration(samples):
     buckets={}
     family_brier={}
+    used_count=0
     cutoff=(datetime.now(timezone.utc)-timedelta(days=365)).date()
     for sample in samples:
         try:
             if datetime.fromisoformat(str(sample.get("date",""))).date()<cutoff: continue
         except Exception:
             continue
+        used_count+=1
         family=sample["family"]; p=float(sample["p"]); hit=int(sample["hit"])
         bucket=str(min(9,max(0,int(p*10))))
         item=buckets.setdefault(family,{}).setdefault(bucket,{"n":0,"predicted":0.0,"hits":0,"brier":0.0})
@@ -142,7 +144,7 @@ def build_calibration(samples):
               "usable":n>=MIN_BIN_SAMPLES}
     scores={family:{"n":item["n"],"brier":item["brier"]/max(1,item["n"])}
             for family,item in family_brier.items()}
-    return {"bins":summary,"scores":scores,"sampleCount":len(samples),
+    return {"bins":summary,"scores":scores,"sampleCount":used_count,
             "minimumBinSamples":MIN_BIN_SAMPLES,"updatedAt":datetime.now(timezone.utc).isoformat()}
 
 def calibrate(probability,family,calibration):
