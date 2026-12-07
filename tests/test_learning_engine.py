@@ -53,3 +53,7 @@ def test_calibration_preserves_probability_distribution_sums():
     calibrated = le.apply_model_calibration(model, calibration)
     assert abs(sum(calibrated["oneXTwo"].values()) - 1.0) < 1e-8
     assert abs(calibrated["doubleChance"]["1X"] - calibrated["oneXTwo"]["home"] - calibrated["oneXTwo"]["draw"]) < 1e-8
+
+def test_calibration_ignores_stale_samples_older_than_one_year():
+    stale = [{"family": "ft_btts_yes", "p": 0.8, "hit": 1, "fixture": "old", "date": "2024-01-01"}]
+    assert le.build_calibration(stale)["sampleCount"] == 0
