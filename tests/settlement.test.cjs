@@ -29,7 +29,7 @@ test('double chance settles textual and numeric selections correctly',()=>{
 test('first half, second half and half-time/full-time settle separately',()=>{
   const e=event(1,1,1,0);
   assert.equal(settlePick({market:'Half Time Result',selection:'Home',period:'1st Half'},e),'won');
-  assert.equal(settlePick({market:'Second Half Result',selection:'Draw',period:'2nd Half'},e),'won');
+  assert.equal(settlePick({market:'Second Half Result',selection:'Draw',period:'2nd Half'},event(2,1,1,0)),'won');
   assert.equal(settlePick({market:'Half Time/Full Time',selection:'Home/Draw'},e),'won');
   assert.equal(settlePick({market:'Half Time/Full Time',selection:'Draw/Home'},e),'lost');
 });
