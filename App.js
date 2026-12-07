@@ -841,6 +841,56 @@ const openPopularMatches=async()=>{try{await Linking.openURL('https://www.action
      }else failed++;
     }catch(e){failed++;if(/429/.test(String(e.message)))throw e;}
    }
+   // If TheRundown has no final score (or half-time data is needed), use the saved API-Football key as a batched fallback.
+   const allTicketLegs=[...savedTickets.flatMap(t=>arr(t.legs)),...manualLegs];
+   const apiRefs=[];
+   for(const id of ids){
+    const legs=allTicketLegs.filter(p=>String(p.eventId)===id);
+    const q=scoreInfo(map.get(id));
+    const needsHalf=legs.some(p=>/(first half|1st half|half time|halftime|second half|2nd half|ht\/ft|half time\/full time)/.test(norm(p.market)+' '+norm(p.period)));
+    if(!q.final||(needsHalf&&(!Number.isFinite(q.halfH)||!Number.isFinite(q.halfA)))){
+     const fixtureId=legs.find(p=>p.footballFixtureId)?.footballFixtureId;
+     if(fixtureId)apiRefs.push({eventId:id,fixtureId:String(fixtureId)});
+    }
+   }
+   if(footballKey.trim()&&apiRefs.length){
+    const cacheKey='api_football_result_cache_v1',usageKey='api_football_result_usage_'+localDayKey();
+    let cache={},used=Number(await AsyncStorage.getItem(usageKey)||0);
+    try{cache=JSON.parse(await AsyncStorage.getItem(cacheKey)||'{}')||{};}catch{}
+    const now=Date.now(),apiRows=new Map(),toFetch=[];
+    for(const ref of apiRefs){
+     const saved=cache[ref.fixtureId],savedAt=Date.parse(saved?.savedAt||''),short=saved?.row?.fixture?.status?.short||'';
+     const ttl=['FT','AET','PEN','AWD','WO'].includes(short)?24*60*60*1000:30*60*1000;
+     if(saved?.row&&Number.isFinite(savedAt)&&now-savedAt<ttl)apiRows.set(ref.fixtureId,saved.row);
+     else toFetch.push(ref);
+    }
+    const chunks=[];
+    for(let i=0;i<toFetch.length;i+=20)chunks.push(toFetch.slice(i,i+20));
+    for(const chunk of chunks){
+     if(used>=10)break;
+     try{
+      const fixtureIds=chunk.map(x=>x.fixtureId);
+      const response=await fetch('https://v3.football.api-sports.io/fixtures?ids='+encodeURIComponent(fixtureIds.join('-')),{headers:{'x-apisports-key':footballKey.trim(),'Accept':'application/json'}});
+      const body=await response.json();
+      if(!response.ok||Object.keys(body.errors||{}).length)throw new Error(JSON.stringify(body.errors||('HTTP '+response.status)));
+      for(const row of arr(body.response)){
+       const fixtureId=String(row.fixture?.id??'');
+       if(fixtureId){cache[fixtureId]={savedAt:new Date().toISOString(),row};apiRows.set(fixtureId,row);}
+      }
+      used++;await AsyncStorage.setItem(usageKey,String(used));await AsyncStorage.setItem(cacheKey,JSON.stringify(cache));
+     }catch(apiError){setFootballStatus('Verificarea API-Football nu a reușit: '+apiError.message);if(/429|rate limit/i.test(String(apiError.message)))break;}
+    }
+    for(const ref of apiRefs){
+     const row=apiRows.get(ref.fixtureId);
+     if(!row)continue;
+     const old=map.get(ref.eventId)||{};
+     const merged=mergeApiFootballFixture(old,row);
+     map.set(ref.eventId,merged);
+     const q=scoreInfo(merged);
+     if(q.final&&Number.isFinite(q.h)&&Number.isFinite(q.a)){checked++;if(failed>0)failed--;}
+    }
+    if(apiRows.size)setFootballStatus('API-Football a verificat '+apiRows.size+' meciuri suplimentare pentru scor final și pauză. Solicitări de rezultate folosite azi: '+used+'/10.');
+   }
    const allMatches=[...map.values()];
    const next=savedTickets.map(t=>({...t,legs:arr(t.legs).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}));
    const nextManual=[0,1].map(i=>arr(manualTickets[i]).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:{...p,state:p.state||'pending'};}));
