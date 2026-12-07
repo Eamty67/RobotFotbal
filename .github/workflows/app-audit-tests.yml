@@ -1,0 +1,19 @@
+name: AI Hub app audit tests
+on:
+  push:
+    branches: [rebuild/full-market-audit-2026-12-07]
+  workflow_dispatch:
+jobs:
+  app-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Run market rule tests
+        run: npm test
+      - name: Validate Expo Android prebuild
+        run: npx expo prebuild --platform android --non-interactive
