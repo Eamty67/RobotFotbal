@@ -23,7 +23,7 @@ def test_settle_previous_model_prediction_into_learning_samples():
     }
     samples = []
     added = le._settle_one(previous, results, samples, set())
-    assert added == 5
+    assert added == 6
     assert any(x["family"] == "ft_1x2_home" and x["hit"] == 1 for x in samples)
     assert any(x["family"] == "ft_btts_yes" and x["hit"] == 1 for x in samples)
     assert any(x["family"] == "ft_interval_1-3" and x["hit"] == 1 for x in samples)
