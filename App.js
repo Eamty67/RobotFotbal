@@ -127,7 +127,7 @@ function eventMarketRows(ev,options={}){
     for(const pr of priceRows){
      const odd=dec(pr.price??pr.odds??pr.decimal_odds);
      // Afișează și permite selectarea numai cotelor din intervalul cerut.
-     // Elimină liniile Over/Under extreme (6.5 și mai mult).
+     // Elimină liniile Over/Under absurde (10.5 și mai mult).
      if(!odd||(!allowAnyOdds&&(odd<MIN_ODD||odd>MAX_ODD)))continue;
      const book=String(pr.affiliate_id??pr.affiliate??pr.bookmaker_id??'necunoscut');
      const key=period+'|'+String(line)+'|'+book;
@@ -294,7 +294,7 @@ export default function App(){
   try{cached=JSON.parse(await AsyncStorage.getItem(STORE_FOOTBALL_FEED)||'null');}catch{}
   const savedAt=Date.parse(cached?.savedAt||'');
   if(!force&&cached?.data&&Number.isFinite(savedAt)&&Date.now()-savedAt<6*60*60*1000){
-   setFootballFeed(cached.data);setFootballFeedStatus('Feed statistic actualizat '+new Date(cached.data.generatedAt||cached.savedAt).toLocaleString()+'.');return cached.data;
+   setFootballFeed(cached.data);const learning=cached.data.modelLearning||{};setFootballFeedStatus('Feed statistic actualizat '+new Date(cached.data.intelligenceUpdatedAt||cached.data.generatedAt||cached.savedAt).toLocaleString()+' · '+Number(learning.totalSamples||0)+' rezultate evaluate · '+Number(learning.calibratedBins||0)+' clase calibrate.');return cached.data;
   }
   try{
    const response=await fetch(FOOTBALL_FEED_URL,{headers:{Accept:'application/json'}});
