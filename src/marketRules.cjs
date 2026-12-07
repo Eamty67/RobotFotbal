@@ -7,13 +7,13 @@ const FORBIDDEN_MARKET_TERMS = Object.freeze([
   'handicap','spread','correct score','correct-score','exact score',
   'futures','outright','winning margin','alternate spread'
 ]);
-const RANGE_PATTERN = /(?:^|[^0-9])(\\d{1,2})\\s*(?:[-–]|to|p[aă]n[aă]\\s+la)\\s*(\\d{1,2})(?:[^0-9]|$)/i;
+const RANGE_PATTERN = /(?:^|[^0-9])(\d{1,2})\s*(?:[-–]|to|p[aă]n[aă]\s+la)\s*(\d{1,2})(?:[^0-9]|$)/i;
 
 function isForbiddenMarket(market, outcome = '', marketId) {
   const value = (String(market || '') + ' ' + String(outcome || '')).toLowerCase();
   if (String(marketId ?? '') === '2') return true;
   return FORBIDDEN_MARKET_TERMS.some(term => value.includes(term)) ||
-    /\\b(asian|european)\\s+(line|spread)\\b/i.test(value);
+    /\b(asian|european)\s+(line|spread)\b/i.test(value);
 }
 
 function isIntervalMarket(market, outcome = '', line = '') {
@@ -35,9 +35,9 @@ function isAllowedGoalInterval(outcome, line, market) {
 function isHighOverUnder(outcome, line, market) {
   const combined = (String(market || '') + ' ' + String(outcome || '')).toLowerCase();
   if (!/(total|over|under|goals|team total)/.test(combined)) return false;
-  const fromOutcome = (String(outcome || '').match(/(?:over|under|peste|sub)\\s*(\\d+(?:[.,]\\d+)?)/i) || [])[1];
+  const fromOutcome = (String(outcome || '').match(/(?:over|under|peste|sub)\s*(\d+(?:[.,]\d+)?)/i) || [])[1];
   const raw = String(line ?? '') || fromOutcome || '';
-  const value = Number(String(raw).replace(',', '.').match(/\\d+(?:\\.\\d+)?/)?.[0]);
+  const value = Number(String(raw).replace(',', '.').match(/\d+(?:\.\d+)?/)?.[0]);
   return Number.isFinite(value) && value >= 10.5;
 }
 
