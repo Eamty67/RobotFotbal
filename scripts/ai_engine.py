@@ -290,6 +290,12 @@ def main():
     if hist_path.exists():
       try: old=json.loads(hist_path.read_text(encoding="utf-8"))
       except Exception: old={}
+    previous_feed={}
+    feed_path=DATA/"football-data.json"
+    if feed_path.exists():
+      try: previous_feed=json.loads(feed_path.read_text(encoding="utf-8"))
+      except Exception: previous_feed={}
+    previous_intelligence=previous_feed.get("matchIntelligence",{})
     om_f,results,om_count=fetch_open_matchday()
     api_f,api_odds,_=fetch_api_football()
     tr_f,tr_odds=fetch_therundown()
@@ -341,8 +347,11 @@ def main():
        "API-Football":{"enabled":bool(os.getenv("API_FOOTBALL_KEY") or os.getenv("APISPORTS_KEY")),"fixtures":len(api_f),"odds":len(api_odds)},
        "TheRundown":{"enabled":bool(os.getenv("THERUNDOWN_API_KEY")),"fixtures":len(tr_f),"odds":len(tr_odds)}},
       "fixtures":sorted(fixtures.values(),key=lambda x:(x["date"],x.get("time",""))),
-      "results":results,"odds":odds,"ticket":ticket,"learning":{"settledSelections":settled,"history":history}}
+      "results":results,"odds":odds,"ticket":ticket,"previousMatchIntelligence":previous_intelligence,
+      "learning":{"settledSelections":settled,"history":history}}
     (DATA/"football-data.json").write_text(json.dumps(payload,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
-    (DATA/"learning-history.json").write_text(json.dumps({"history":history,"currentTicket":ticket},ensure_ascii=False,indent=2),encoding="utf-8")
+    learning_payload={"history":history,"currentTicket":ticket,
+      "modelEvaluations":old.get("modelEvaluations",[]),"modelCalibration":old.get("modelCalibration",{})}
+    (DATA/"learning-history.json").write_text(json.dumps(learning_payload,ensure_ascii=False,indent=2),encoding="utf-8")
     print("Fixtures",len(fixtures),"results",len(results),"odds",len(odds),"ticket legs",len(ticket["selections"]),"joint",ticket["estimatedJointProbability"])
 if __name__=="__main__": main()
