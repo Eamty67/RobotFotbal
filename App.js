@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Speech from 'expo-speech';
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from 'expo-speech-recognition';
 const {isForbiddenMarket,isIntervalMarket,isAllowedGoalInterval,isHighOverUnder,isEligibleMarket}=require('./src/marketRules.cjs');
-const {matchFixtureToEvent,getModelProbability}=require('./src/footballFeed.cjs');
+const {matchFixtureToEvent,getModelProbability,getApiFootballProbability}=require('./src/footballFeed.cjs');
 
 const BASE='https://therundown.io/api/v2';
 const FOOTBALL_FEED_URL='https://raw.githubusercontent.com/Eamty67/RobotFotbal/rebuild/AI-Hub-intelligence-2026-12-07/data/football-data.json';
@@ -105,7 +105,7 @@ function pct(p,digits=2){return Number.isFinite(Number(p))?(Number(p)*100).toFix
 function eventTeams(e){const ts=arr(e?.teams);return {home:ts.find(t=>t.is_home===true)?.name||ts.find(t=>t.is_away===false)?.name||e?.home_team||e?.home||'Gazde',away:ts.find(t=>t.is_away===true)?.name||ts.find(t=>t.is_home===false)?.name||e?.away_team||e?.away||'Oaspeți'};}
 function eventMarketRows(ev,options={}){
  const includeAll=options.includeAll===true,allowAnyOdds=options.allowAnyOdds!==false;
- const result=[],teams=eventTeams(ev),model=ev?.matchIntelligence?.model;
+ const result=[],teams=eventTeams(ev),model=ev?.matchIntelligence?.model,apiFootballPrediction=ev?.matchIntelligence?.apiFootballPrediction;
  for(const m of arr(ev?.markets)){
   const market=marketName(m);
   if(isForbiddenMarket(market,'',m.market_id??m.id))continue;
@@ -141,7 +141,7 @@ function eventMarketRows(ev,options={}){
    const expected=expectedOutcomes(market);
    const complete=expected!==null&&uniqueRows.length===expected&&!isIntervalMarket(market,'',g.line)&&!/double chance/i.test(market);
    const inv=uniqueRows.reduce((sum,x)=>sum+1/x.odd,0);
-   for(const row of uniqueRows){const modelProb=getModelProbability({market,selection:row.outcome,line:g.line,period,model,home:teams.home,away:teams.away});result.push({market:displayMarket,baseMarket:market,marketId:m.market_id??m.id,period:g.period,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null,modelProb,modelVersion:model?.modelVersion||null});}
+   for(const row of uniqueRows){const modelProb=getModelProbability({market,selection:row.outcome,line:g.line,period:g.period,model,home:teams.home,away:teams.away});const apiFootballProb=getApiFootballProbability({market,selection:row.outcome,apiFootballPrediction,home:teams.home,away:teams.away});result.push({market:displayMarket,baseMarket:market,marketId:m.market_id??m.id,period:g.period,line:g.line,book:g.book,selection:row.outcome,odd:row.odd,prob:complete?(1/row.odd)/inv:null,modelProb,apiFootballProb,modelVersion:model?.modelVersion||null});}
   }
  }
  return result;
@@ -199,7 +199,8 @@ function collectPicks(events){
      for(const row of uniqueSame){
       const prob=canNormalize?(1/row.odd)/inv:1/row.odd;
       const modelProb=getModelProbability({market:mname,selection:row.outcome,line:row.line,period,model:ev?.matchIntelligence?.model,home,away});
-      out.push({eventId:ev.event_id??ev.id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob,marketProb:prob,modelProb,modelVersion:ev?.matchIntelligence?.model?.modelVersion||null,modelMethod:modelProb!==null?'Poisson-Dixon-Coles':null,modelEdge:modelProb!==null?modelProb-prob:null,probMethod:canNormalize?'no-vig':'implied',when:eventTime(ev),marketId:mid,market:displayMarket,period,book:row.book,footballFixtureId:ev?.footballFixtureId??null});
+      const apiFootballProb=getApiFootballProbability({market:mname,selection:row.outcome,apiFootballPrediction:ev?.matchIntelligence?.apiFootballPrediction,home,away});
+      out.push({eventId:ev.event_id??ev.id,match:home+' – '+away,selection:row.outcome+(row.line!==''?' '+row.line:''),odd:row.odd,prob,marketProb:prob,modelProb,apiFootballProb,modelVersion:ev?.matchIntelligence?.model?.modelVersion||null,modelMethod:modelProb!==null?'Poisson-Dixon-Coles':null,modelEdge:modelProb!==null?modelProb-prob:null,probMethod:canNormalize?'no-vig':'implied',when:eventTime(ev),marketId:mid,market:displayMarket,period,book:row.book,footballFixtureId:ev?.footballFixtureId??null});
      }
     }
    }
@@ -483,7 +484,7 @@ export default function App(){
  };
  const addCalculatorSelection=(ticketIndex,event,row)=>{
   const t=eventTeams(event);
-  const p={eventId:event.event_id??event.id,footballFixtureId:event.footballFixtureId??null,match:t.home+' – '+t.away,selection:row.selection+(row.line!==''?' '+row.line:''),odd:row.odd,prob:Number.isFinite(row.prob)?row.prob:1/row.odd,marketProb:Number.isFinite(row.prob)?row.prob:1/row.odd,modelProb:Number.isFinite(row.modelProb)?row.modelProb:null,modelVersion:event.matchIntelligence?.model?.modelVersion||null,modelMethod:Number.isFinite(row.modelProb)?'Poisson-Dixon-Coles':null,probMethod:Number.isFinite(row.prob)?'no-vig':'implied',when:eventTime(event),marketId:row.marketId,market:row.market,book:row.book,state:'pending'};
+  const p={eventId:event.event_id??event.id,footballFixtureId:event.footballFixtureId??null,match:t.home+' – '+t.away,selection:row.selection+(row.line!==''?' '+row.line:''),odd:row.odd,prob:Number.isFinite(row.prob)?row.prob:1/row.odd,marketProb:Number.isFinite(row.prob)?row.prob:1/row.odd,modelProb:Number.isFinite(row.modelProb)?row.modelProb:null,apiFootballProb:Number.isFinite(row.apiFootballProb)?row.apiFootballProb:null,modelVersion:event.matchIntelligence?.model?.modelVersion||null,modelMethod:Number.isFinite(row.modelProb)?'Poisson-Dixon-Coles':null,probMethod:Number.isFinite(row.prob)?'no-vig':'implied',when:eventTime(event),marketId:row.marketId,market:row.market,book:row.book,state:'pending'};
   addManualPick(ticketIndex,p);
  };
  const addManualPick=(ticketIndex,pick)=>{if(!isAllowedSavedPick(pick)){Alert.alert('Piață exclusă','Handicapul, spread-ul, intervalele neacceptate și totalurile extreme nu pot fi adăugate pe bilete.');return;}if(!Number.isFinite(Number(pick.odd))||Number(pick.odd)<=1){Alert.alert('Cotă invalidă','Selecția nu are o cotă zecimală validă mai mare decât 1,00.');return;}setManualTickets(prev=>{const next=[0,1].map(i=>arr(prev[i]));const list=next[ticketIndex];const duplicate=list.some(x=>String(x.eventId)===String(pick.eventId)&&String(x.market)===String(pick.market)&&String(x.selection)===String(pick.selection)&&String(x.book)===String(pick.book));if(duplicate){Alert.alert('Selecție existentă','Acest pariu este deja pe biletul ales.');return prev;}list.push(pick);AsyncStorage.setItem(STORE_MANUAL_TICKETS,JSON.stringify(next));Alert.alert('Adăugat','Selecția a fost adăugată pe biletul '+(ticketIndex+1)+'.');return next;});};
