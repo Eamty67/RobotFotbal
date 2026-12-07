@@ -35,7 +35,7 @@ def test_no_handicap_market_in_catalog_or_matching():
     names = [name.lower() for _, name in mi.MARKETS]
     assert not any("handicap" in name or "spread" in name for name in names)
     assert not mi.market_matches("GOAL_INTERVAL", "asian handicap", "1-3")
-    assert len(mi.MARKETS) >= 40
+    assert len(mi.MARKETS) >= 55
 
 
 def test_poisson_dixon_coles_probabilities_are_valid():
@@ -68,3 +68,11 @@ def test_provider_team_aliases_match_same_club():
     assert mi.same_team("Málaga", "Malaga CF")
     assert mi.same_team("Man Utd", "Manchester United")
     assert mi.same_team("Athletic", "Athletic Club")
+
+def test_first_and_second_half_market_catalog_is_separate_from_full_time():
+    assert mi.market_matches("HT_GOAL_INTERVAL", "1st half goal range", "1-3 goals")
+    assert mi.market_matches("SH_1X2", "2nd half match result", "Home")
+    assert mi.market_matches("SH_TOTAL_1_5", "2nd half total goals", "Over 1.5")
+    assert mi.market_matches("SH_GOAL_INTERVAL", "2nd half goal range", "2-6 goals")
+    assert not mi.market_matches("SH_GOAL_INTERVAL", "2nd half goal range", "1-2 goals")
+    assert not mi.market_matches("TOTAL_GOALS_1_5", "2nd half total goals", "Over 1.5")
