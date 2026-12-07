@@ -41,6 +41,19 @@ function isHighOverUnder(outcome, line, market) {
   return Number.isFinite(value) && value >= 10.5;
 }
 
+const CORE_FALLBACK_TERMS=[
+  'moneyline','winner','1x2','match result','double chance','draw no bet',
+  'total goals','goal total','goals over','over/under','goal range','goal interval',
+  'goal band','both teams','btts','team total','team goals','first half','second half',
+  'half time','halftime','half-time','corner','card','booking','offside','save',
+  'player to score','player goalscorer','player shots','shots on target','player assist'
+];
+function isCoreFallbackMarket(name,marketId){
+  if(isForbiddenMarket(name,'',marketId))return false;
+  const value=String(name||'').toLowerCase();
+  return CORE_FALLBACK_TERMS.some(term=>value.includes(term));
+}
+
 function isEligibleMarket(market, marketId) {
   const name = String(market || '').trim();
   return !!name && !isForbiddenMarket(name, '', marketId);
@@ -53,5 +66,6 @@ module.exports = {
   isIntervalMarket,
   isAllowedGoalInterval,
   isHighOverUnder,
-  isEligibleMarket
+  isEligibleMarket,
+  isCoreFallbackMarket
 };
