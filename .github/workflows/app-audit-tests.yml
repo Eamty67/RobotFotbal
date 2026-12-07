@@ -17,3 +17,5 @@ jobs:
         run: npm test
       - name: Validate Expo Android prebuild
         run: npx expo prebuild --platform android --non-interactive
+      - name: Bundle Android JavaScript to catch runtime import and syntax errors
+        run: npx expo export --platform android --output-dir .expo-audit
