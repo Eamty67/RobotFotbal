@@ -62,3 +62,9 @@ def test_goal_model_uses_league_priors_when_team_history_is_missing():
     model = mi.goal_model("Unknown Home", "Unknown Away", [], "Unknown League", context)
     assert abs(sum(model["oneXTwo"].values()) - 1.0) < 1e-8
     assert model["modelContext"]["leagueResults"] >= 0
+
+def test_provider_team_aliases_match_same_club():
+    assert mi.same_team("Sevilla", "Sevilla FC")
+    assert mi.same_team("Málaga", "Malaga CF")
+    assert mi.same_team("Man Utd", "Manchester United")
+    assert mi.same_team("Athletic", "Athletic Club")
