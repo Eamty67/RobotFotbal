@@ -13,7 +13,7 @@ const list=x=>Array.isArray(x)?x:[];
 const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
 const sameTeam=(a,b)=>{const x=clean(a),y=clean(b);return !!x&&!!y&&(x===y||x.includes(y)||y.includes(x));};
 const fixtureTeams=f=>({home:f?.teams?.home?.name||f?.home_team||'',away:f?.teams?.away?.name||f?.away_team||''});
-const goals=f=>({home:Number(f?.goals?.home??f?.score?.fulltime?.home),away:Number(f?.goals?.away??f?.score?.fulltime?.away),date:f?.fixture?.date||f?.starting_at||''});
+const goals=f=>({home:Number(f?.goals?.home??f?.score?.fulltime?.home),away:Number(f?.goals?.away??f?.score?.fulltime?.away),halfHome:Number(f?.score?.halftime?.home??f?.scores?.halftime?.home??f?.half_time?.home),halfAway:Number(f?.score?.halftime?.away??f?.scores?.halftime?.away??f?.half_time?.away),date:f?.fixture?.date||f?.starting_at||''});
 function summarizeFixtures(fixtures,teamName,venue='all'){
  const rows=list(fixtures).filter(f=>{const t=fixtureTeams(f);return t.home&&t.away;}).map(f=>{const t=fixtureTeams(f),g=goals(f),isHome=sameTeam(t.home,teamName);return {...t,...g,isHome,played:Number.isFinite(g.home)&&Number.isFinite(g.away)};}).filter(f=>f.played&&(venue==='all'||(venue==='home'&&f.isHome)||(venue==='away'&&!f.isHome))).slice(0,20);
  const won=rows.filter(f=>f.isHome?f.home>f.away:f.away>f.home).length;
