@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet, Linking} from 'react-native';
+import {SafeAreaView, ScrollView, View, Text, TextInput, Pressable, ActivityIndicator, Alert, StyleSheet, Linking, AppState} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import {analyzeFootballMatch,testSportmonksToken} from './FootballEngines';
@@ -669,6 +669,29 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
   }catch(e){setProgress('');setStatus('Verificare întreruptă: '+e.message+'. Rezultatele deja primite au fost păstrate la următoarea verificare.');}
   finally{setBusy(false);}
  };
+ // Sincronizare zilnică la deschiderea aplicației și la revenirea în prim-plan.
+ // Android poate suspenda aplicația în fundal; sincronizarea se reia la următoarea activare.
+ useEffect(()=>{
+  let running=false;
+  const syncIfDue=async()=>{
+   if(running||!key.trim())return;
+   try{
+    const last=Number(await AsyncStorage.getItem('football_hub_last_auto_sync_v1')||0);
+    if(Date.now()-last<24*60*60*1000)return;
+    running=true;
+    await AsyncStorage.setItem('football_hub_last_auto_sync_v1',String(Date.now()));
+    if(events.length||savedMatches.length)await refreshOdds();
+    if(savedTickets.length||manualTickets.some(x=>arr(x).length))await verifySaved();
+    await loadActionNetworkPopular();
+   }catch(e){
+    await AsyncStorage.removeItem('football_hub_last_auto_sync_v1').catch(()=>{});
+    setStatus('Actualizarea automată zilnică nu a putut fi finalizată: '+(e.message||'eroare necunoscută')+'. Reîncearcă manual.');
+   }finally{running=false;}
+  };
+  const sub=AppState.addEventListener('change',state=>{if(state==='active')syncIfDue();});
+  syncIfDue();
+  return()=>sub.remove();
+ },[key,events,savedMatches,savedTickets,manualTickets]);
  const dotColor=s=>s==='won'?'#35d17b':s==='lost'?'#ff5252':s==='void'?'#aab4c0':'#ffd34e';
  const dotLabel=s=>s==='won'?'CÂȘTIGAT':s==='lost'?'PIERDUT':s==='void'?'ANULAT':'ÎN AȘTEPTARE';
  const archiveGeneratedTickets=async(added)=>{if(!arr(added).length)return;const old=JSON.parse(await AsyncStorage.getItem('history')||'[]');const known=new Set(old.flatMap(b=>arr(b.tickets).map(ticketSignature)));const fresh=added.filter(t=>!known.has(ticketSignature(t)));if(!fresh.length)return;const next=[{savedAt:new Date().toISOString(),tickets:fresh},...old].slice(0,2000);await AsyncStorage.setItem('history',JSON.stringify(next));setHistory(next);};
