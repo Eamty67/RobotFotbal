@@ -23,16 +23,28 @@ function buildMarkets(rows){
   exactTotalGoals:Object.fromEntries(Array.from({length:9},(_,i)=>[String(i),sum(rows,r=>r.totalGoals===i)]))
  };
 }
+function firstHalfModel(home,away){
+ const hf=home?.firstHalf,af=away?.firstHalf;
+ if(!hf||!af||hf.played<3||af.played<3||![hf.avgFor,hf.avgAgainst,af.avgFor,af.avgAgainst].every(Number.isFinite)){
+  return {firstHalfAvailable:false,firstHalfReason:'Sunt necesare minimum 3 reprize cu scor la pauză verificat pentru fiecare echipă.'};
+ }
+ const expectedHome=clamp((hf.avgFor+af.avgAgainst)/2,0.05,2.5);
+ const expectedAway=clamp((af.avgFor+hf.avgAgainst)/2,0.05,2.5);
+ const expectedTotal=expectedHome+expectedAway;
+ const over05=1-Math.exp(-expectedTotal);
+ const confidence=Math.min(1,Math.min(hf.played,af.played)/10);
+ return {firstHalfAvailable:true,firstHalfExpectedHome:expectedHome,firstHalfExpectedAway:expectedAway,firstHalfExpectedTotal:expectedTotal,firstHalfOver05:clamp(over05,0,1),firstHalfUnder05:clamp(1-over05,0,1),firstHalfSampleSize:hf.played+af.played,firstHalfHomeSample:hf.played,firstHalfAwaySample:af.played,firstHalfConfidence:confidence,firstHalfMethod:'Poisson · goluri la pauză din rezultate istorice verificate'};
+}
 export function buildStatisticalModel(api){
- if(!api?.available||!api.home||!api.away)return {available:false,reason:api?.reason||'Datele API-Football nu sunt disponibile.'};
+ if(!api?.available||!api.home||!api.away)return {available:false,reason:api?.reason||'Datele API-Football nu sunt disponibile.',firstHalfAvailable:false};
  const h=api.home,a=api.away;
- if((h.played||0)<5||(a.played||0)<5)return {available:false,reason:'Sunt necesare minimum 5 rezultate verificate pentru fiecare echipă.'};
+ if((h.played||0)<5||(a.played||0)<5)return {available:false,reason:'Sunt necesare minimum 5 rezultate verificate pentru fiecare echipă.',firstHalfAvailable:false};
  const homeVenue=h.homeVenue?.played>=3?h.homeVenue:h;
  const awayVenue=a.awayVenue?.played>=3?a.awayVenue:a;
  const ha=Number(homeVenue.avgFor),hd=Number(homeVenue.avgAgainst),aa=Number(awayVenue.avgFor),ad=Number(awayVenue.avgAgainst);
- if(![ha,hd,aa,ad].every(Number.isFinite))return {available:false,reason:'Statisticile de goluri sunt incomplete.'};
+ if(![ha,hd,aa,ad].every(Number.isFinite))return {available:false,reason:'Statisticile de goluri sunt incomplete.',firstHalfAvailable:false};
  const expectedHome=clamp((ha+ad)/2,0.15,4.5),expectedAway=clamp((aa+hd)/2,0.15,4.5);
  const distribution=marketMatrix(expectedHome,expectedAway,10),markets=buildMarkets(distribution);
  const confidence=Math.min(1,Math.min(homeVenue.played,awayVenue.played)/12);
- return {available:true,method:'Poisson · medii atac/apărare · avantaj teren propriu',expectedHome,expectedAway,expectedTotal:expectedHome+expectedAway,...markets,distribution,confidence,confidenceLabel:confidence>=0.8?'eșantion bun':confidence>=0.5?'eșantion mediu':'eșantion redus',sampleSize:homeVenue.played+awayVenue.played,homeSample:homeVenue.played,awaySample:awayVenue.played,venueFallback:homeVenue===h||awayVenue===a,limitations:['Modelul estimează piețele de goluri și rezultat din scorurile istorice.','Nu estimează cornere, cartonașe, șuturi sau statistici de jucători fără seturi istorice specifice.','Nu include dependențe între golurile echipelor.']};
+ return {available:true,method:'Poisson · medii atac/apărare · avantaj teren propriu',expectedHome,expectedAway,expectedTotal:expectedHome+expectedAway,...markets,...firstHalfModel(h.homeVenue?.firstHalf?.played>=3?h.homeVenue:h, a.awayVenue?.firstHalf?.played>=3?a.awayVenue:a),distribution,confidence,confidenceLabel:confidence>=0.8?'eșantion bun':confidence>=0.5?'eșantion mediu':'eșantion redus',sampleSize:homeVenue.played+awayVenue.played,homeSample:homeVenue.played,awaySample:awayVenue.played,venueFallback:homeVenue===h||awayVenue===a,limitations:['Modelul estimează piețele de goluri și rezultat din scorurile istorice.','Estimarea primei reprize folosește exclusiv scorurile la pauză returnate de API-Football.','Nu estimează cornere, cartonașe, șuturi sau statistici de jucători fără seturi istorice specifice.','Modelul Poisson presupune independența golurilor echipelor.']};
 }
