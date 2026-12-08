@@ -15,7 +15,7 @@ const sameTeam=(a,b)=>{const x=clean(a),y=clean(b);return !!x&&!!y&&(x===y||x.in
 const fixtureTeams=f=>({home:f?.teams?.home?.name||f?.home_team||'',away:f?.teams?.away?.name||f?.away_team||''});
 const goals=f=>({home:Number(f?.goals?.home??f?.score?.fulltime?.home),away:Number(f?.goals?.away??f?.score?.fulltime?.away),date:f?.fixture?.date||f?.starting_at||''});
 function summarizeFixtures(fixtures,teamName,venue='all'){
- const rows=list(fixtures).filter(f=>{const t=fixtureTeams(f);return t.home&&t.away;}).map(f=>{const t=fixtureTeams(f),g=goals(f),isHome=sameTeam(t.home,teamName);return {...t,...g,isHome,played:Number.isFinite(g.home)&&Number.isFinite(g.away)};}).filter(f=>f.played&&(venue==='all'||(venue==='home'&&f.isHome)||(venue==='away'&&!f.isHome))).slice(0,5);
+ const rows=list(fixtures).filter(f=>{const t=fixtureTeams(f);return t.home&&t.away;}).map(f=>{const t=fixtureTeams(f),g=goals(f),isHome=sameTeam(t.home,teamName);return {...t,...g,isHome,played:Number.isFinite(g.home)&&Number.isFinite(g.away)};}).filter(f=>f.played&&(venue==='all'||(venue==='home'&&f.isHome)||(venue==='away'&&!f.isHome))).slice(0,20);
  const won=rows.filter(f=>f.isHome?f.home>f.away:f.away>f.home).length;
  const drawn=rows.filter(f=>f.home===f.away).length;
  const lost=rows.length-won-drawn;
