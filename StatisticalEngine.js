@@ -1,16 +1,38 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-function poisson(lambda,k){let p=Math.exp(-lambda);for(let i=1;i<=k;i++)p*=lambda/i;return p;}
+const poisson=(lambda,k)=>{let p=Math.exp(-lambda);for(let i=1;i<=k;i++)p*=lambda/i;return p;};
+function marketMatrix(lambdaHome,lambdaAway,maxGoals=10){
+ const h=Array.from({length:maxGoals+1},(_,i)=>poisson(lambdaHome,i));
+ const a=Array.from({length:maxGoals+1},(_,i)=>poisson(lambdaAway,i));
+ const rows=[];let total=0;
+ for(let x=0;x<=maxGoals;x++)for(let y=0;y<=maxGoals;y++){const p=h[x]*a[y];rows.push({home:x,away:y,totalGoals:x+y,p});total+=p;}
+ return rows.map(r=>({...r,p:r.p/total}));
+}
+function sum(rows,test){return rows.reduce((v,r)=>v+(test(r)?r.p:0),0);}
+function buildMarkets(rows){
+ const lines=[0.5,1.5,2.5,3.5,4.5,5.5];
+ const totals={},underTotals={};
+ for(const line of lines){const key=String(line).replace('.','_');totals['over'+key]=sum(rows,r=>r.totalGoals>line);underTotals['under'+key]=sum(rows,r=>r.totalGoals<line);}
+ const ranges={};
+ for(let lo=0;lo<=8;lo++)for(let hi=lo;hi<=8;hi++)if(hi-lo<=4)ranges[lo+'-'+hi]=sum(rows,r=>r.totalGoals>=lo&&r.totalGoals<=hi);
+ const exactScores=rows.slice().sort((a,b)=>b.p-a.p).slice(0,8).map(r=>({score:r.home+'-'+r.away,probability:r.p}));
+ return {
+  homeWin:sum(rows,r=>r.home>r.away),draw:sum(rows,r=>r.home===r.away),awayWin:sum(rows,r=>r.home<r.away),
+  doubleChance:{'1X':sum(rows,r=>r.home>=r.away),'X2':sum(rows,r=>r.home<=r.away),'12':sum(rows,r=>r.home!==r.away)},
+  btts:sum(rows,r=>r.home>0&&r.away>0),bttsNo:sum(rows,r=>r.home===0||r.away===0),totals,underTotals,ranges,exactScores,
+  teamGoals:{homeOver05:sum(rows,r=>r.home>=1),homeOver15:sum(rows,r=>r.home>=2),homeOver25:sum(rows,r=>r.home>=3),awayOver05:sum(rows,r=>r.away>=1),awayOver15:sum(rows,r=>r.away>=2),awayOver25:sum(rows,r=>r.away>=3)},
+  exactTotalGoals:Object.fromEntries(Array.from({length:9},(_,i)=>[String(i),sum(rows,r=>r.totalGoals===i)]))
+ };
+}
 export function buildStatisticalModel(api){
  if(!api?.available||!api.home||!api.away)return {available:false,reason:api?.reason||'Datele API-Football nu sunt disponibile.'};
  const h=api.home,a=api.away;
- if((h.played||0)<3||(a.played||0)<3)return {available:false,reason:'Sunt necesare minimum 3 rezultate jucate pentru fiecare echipă.'};
+ if((h.played||0)<5||(a.played||0)<5)return {available:false,reason:'Sunt necesare minimum 5 rezultate verificate pentru fiecare echipă.'};
  const homeVenue=h.homeVenue?.played>=3?h.homeVenue:h;
  const awayVenue=a.awayVenue?.played>=3?a.awayVenue:a;
  const ha=Number(homeVenue.avgFor),hd=Number(homeVenue.avgAgainst),aa=Number(awayVenue.avgFor),ad=Number(awayVenue.avgAgainst);
  if(![ha,hd,aa,ad].every(Number.isFinite))return {available:false,reason:'Statisticile de goluri sunt incomplete.'};
- const expectedHome=clamp((ha+ad)/2,.15,4.2),expectedAway=clamp((aa+hd)/2,.15,4.2);
- const hp=Array.from({length:9},(_,i)=>poisson(expectedHome,i)),ap=Array.from({length:9},(_,i)=>poisson(expectedAway,i));
- let homeWin=0,draw=0,awayWin=0,btts=0,over25=0;const ranges={};
- for(let x=0;x<9;x++)for(let y=0;y<9;y++){const p=hp[x]*ap[y],sum=x+y;if(x>y)homeWin+=p;else if(x===y)draw+=p;else awayWin+=p;if(x&&y)btts+=p;if(sum>=3)over25+=p;for(const key of ['1-3','1-4','1-5','2-4','2-6','3-5','3-6']){const [lo,hi]=key.split('-').map(Number);if(sum>=lo&&sum<=hi)ranges[key]=(ranges[key]||0)+p;}}
- return {available:true,method:'Poisson cu avantaj teren propriu',expectedHome,expectedAway,homeWin,draw,awayWin,btts,over25,ranges,sampleSize:homeVenue.played+awayVenue.played,homeSample:homeVenue.played,awaySample:awayVenue.played,venueFallback:homeVenue===h||awayVenue===a};
+ const expectedHome=clamp((ha+ad)/2,0.15,4.5),expectedAway=clamp((aa+hd)/2,0.15,4.5);
+ const distribution=marketMatrix(expectedHome,expectedAway,10),markets=buildMarkets(distribution);
+ const confidence=Math.min(1,Math.min(homeVenue.played,awayVenue.played)/12);
+ return {available:true,method:'Poisson · medii atac/apărare · avantaj teren propriu',expectedHome,expectedAway,expectedTotal:expectedHome+expectedAway,...markets,distribution,confidence,confidenceLabel:confidence>=0.8?'eșantion bun':confidence>=0.5?'eșantion mediu':'eșantion redus',sampleSize:homeVenue.played+awayVenue.played,homeSample:homeVenue.played,awaySample:awayVenue.played,venueFallback:homeVenue===h||awayVenue===a,limitations:['Modelul estimează piețele de goluri și rezultat din scorurile istorice.','Nu estimează cornere, cartonașe, șuturi sau statistici de jucători fără seturi istorice specifice.','Nu include dependențe între golurile echipelor.']};
 }
