@@ -2,13 +2,13 @@
   "expo": {
     "name": "FOTBAL HUB",
     "slug": "fotbal-hub",
-    "version": "1.0.0",
+    "version": "2.6.1",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "android": {
       "package": "ro.eamty67.robotfotbal",
-      "versionCode": 4
+      "versionCode": 261
     },
     "plugins": [
       "expo-secure-store"
