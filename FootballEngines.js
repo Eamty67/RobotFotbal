@@ -1,12 +1,34 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 const APIFOOTBALL='https://v3.football.api-sports.io';
 const SPORTMONKS='https://api.sportmonks.com/v3/football';
 
+function cacheHash(value){let h=2166136261;for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36);}
+function cacheDuration(url){
+ const u=String(url).toLowerCase();
+ if(u.includes('/teams?search='))return 30*24*60*60*1000;
+ if(u.includes('/headtohead?'))return 24*60*60*1000;
+ if(u.includes('/fixtures?team='))return 6*60*60*1000;
+ if(u.includes('/fixtures?date='))return 30*60*1000;
+ if(u.includes('/predictions?fixture='))return 6*60*60*1000;
+ if(u.includes('/injuries?'))return 2*60*60*1000;
+ if(u.includes('/lineups?'))return 30*60*1000;
+ if(u.includes('/predictions/probabilities/fixtures/'))return 6*60*60*1000;
+ if(u.includes('/fixtures/search/'))return 6*60*60*1000;
+ return 24*60*60*1000;
+}
 async function readJson(url,headers={}){
+ const cacheKey='football_engine_cache_v1_'+cacheHash(url+'|'+String(headers['x-apisports-key']||''));
+ const ttl=cacheDuration(url);
+ try{
+  const cached=JSON.parse(await AsyncStorage.getItem(cacheKey)||'null');
+  if(cached?.savedAt&&Date.now()-cached.savedAt<ttl&&cached.data)return cached.data;
+ }catch(_){}
  const response=await fetch(url,{headers});
  const raw=await response.text();
  let data={};try{data=raw?JSON.parse(raw):{};}catch(_){throw new Error('Răspuns JSON invalid de la furnizor.');}
  if(!response.ok)throw new Error(data?.errors?.token||data?.errors?.requests||data?.message||('HTTP '+response.status));
  if(data?.errors&&Object.keys(data.errors).length)throw new Error(JSON.stringify(data.errors).slice(0,240));
+ try{await AsyncStorage.setItem(cacheKey,JSON.stringify({savedAt:Date.now(),data}));}catch(_){}
  return data;
 }
 const list=x=>Array.isArray(x)?x:[];
