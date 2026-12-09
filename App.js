@@ -322,6 +322,15 @@ export default function App(){
   }
  }catch(e){setStatus('Nu am putut încărca memoria scanării zilnice: '+e.message);}})();},[]);
  const request=async(path)=>{
+  // Cache persistent pe telefon pentru a evita cererile identice.
+  const cacheKey='rundown_response_v2_'+path;
+  const lower=String(path).toLowerCase();
+  const cacheTtl=lower==='/sports'||lower==='/markets'?24*60*60*1000:
+   lower.includes('/sports/dates')?6*60*60*1000:
+   /\\/markets\\?/.test(lower)?10*60*1000:
+   /\\/events\\/[^/]+\\/markets/.test(lower)?5*60*1000:
+   /\\/events\\/\\d{4}-\\d{2}-\\d{2}/.test(lower)?30*60*1000:15*60*1000;
+  try{const cached=JSON.parse(await AsyncStorage.getItem(cacheKey)||'null');if(cached?.savedAt&&Date.now()-cached.savedAt<cacheTtl&&cached.data)return cached.data;}catch(_){}
   const savedUntil=Number(await AsyncStorage.getItem(STORE_API_COOLDOWN)||0);
   if(savedUntil>Date.now()){
    const seconds=Math.ceil((savedUntil-Date.now())/1000);
@@ -343,7 +352,7 @@ export default function App(){
    throw new Error('Limită API 429. TheRundown a refuzat temporar solicitarea. Pauză: aproximativ '+Math.ceil(retryMs/60000)+' minute. '+(detail?'Detalii API: '+detail:'Aplicația a salvat perioada de pauză și nu va mai trimite cereri până expiră.'));
   }
   if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));
-  try{return JSON.parse(body);}catch(e){throw new Error('Răspuns API invalid.');}
+  try{const parsed=JSON.parse(body);try{await AsyncStorage.setItem(cacheKey,JSON.stringify({savedAt:Date.now(),data:parsed}));}catch(_){}return parsed;}catch(e){throw new Error('Răspuns API invalid.');}
  };
  const searchManualMatch=async()=>{
   const q=manualMatchQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
@@ -525,16 +534,9 @@ export default function App(){
     for(let ti=0;ti<tasks.length;ti++){
      const task=tasks[ti],sid=task.sp.sport_id??task.sp.id;
      setProgress('Catalog piețe: '+sportLabel(task.sp)+' · '+task.date+' · '+(ti+1)+'/'+tasks.length);
-     let availableIds=[];
-     try{
-      const catalog=await request('/sports/'+sid+'/markets/'+task.date);
-      const defs=arr(catalog?.markets||catalog?.market_definitions||catalog?.data?.markets||catalog?.data?.market_definitions||catalog?.data||catalog);
-      availableIds=[...new Set(defs.map(m=>String(m.market_id??m.id??'')).filter(id=>eligibleIdSet.has(id)))];
-      marketCatalogCalls++;
-     }catch(catalogError){
-      setStatus('Catalogul pe zi nu a putut fi citit pentru '+sportLabel(task.sp)+': '+catalogError.message+' · folosesc ID-urile eligibile globale.');
-     }
-     if(!availableIds.length)availableIds=eligibleIds.map(String);
+     // Evităm un apel suplimentar de catalog pentru fiecare competiție și zi.
+     // Catalogul global /markets este deja memorat; cerem doar piețele eligibile.
+     let availableIds=eligibleIds.map(String);
      const batches=[];
      for(let i=0;i<availableIds.length;i+=12)batches.push(availableIds.slice(i,i+12));
      for(let bi=0;bi<batches.length;bi++){
