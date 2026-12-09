@@ -37,7 +37,7 @@ const sameTeam=(a,b)=>{const x=clean(a),y=clean(b);return !!x&&!!y&&(x===y||x.in
 const fixtureTeams=f=>({home:f?.teams?.home?.name||f?.home_team||'',away:f?.teams?.away?.name||f?.away_team||''});
 const goals=f=>({home:Number(f?.goals?.home??f?.score?.fulltime?.home),away:Number(f?.goals?.away??f?.score?.fulltime?.away),halfHome:Number(f?.score?.halftime?.home??f?.scores?.halftime?.home??f?.half_time?.home),halfAway:Number(f?.score?.halftime?.away??f?.scores?.halftime?.away??f?.half_time?.away),date:f?.fixture?.date||f?.starting_at||''});
 function summarizeFixtures(fixtures,teamName,venue='all'){
- const rows=list(fixtures).filter(f=>{const t=fixtureTeams(f);return t.home&&t.away;}).map(f=>{const t=fixtureTeams(f),g=goals(f),isHome=sameTeam(t.home,teamName);return {...t,...g,isHome,played:Number.isFinite(g.home)&&Number.isFinite(g.away)};}).filter(f=>f.played&&(venue==='all'||(venue==='home'&&f.isHome)||(venue==='away'&&!f.isHome))).slice(0,20);
+ const rows=list(fixtures).filter(f=>{const t=fixtureTeams(f);return t.home&&t.away;}).map(f=>{const t=fixtureTeams(f),g=goals(f),isHome=sameTeam(t.home,teamName);return {...t,...g,isHome,played:Number.isFinite(g.home)&&Number.isFinite(g.away)};}).filter(f=>f.played&&(venue==='all'||(venue==='home'&&f.isHome)||(venue==='away'&&!f.isHome))).sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)).slice(0,20);
  const won=rows.filter(f=>f.isHome?f.home>f.away:f.away>f.home).length;
  const drawn=rows.filter(f=>f.home===f.away).length;
  const lost=rows.length-won-drawn;
@@ -45,7 +45,8 @@ function summarizeFixtures(fixtures,teamName,venue='all'){
  const halfRows=rows.filter(f=>Number.isFinite(f.halfHome)&&Number.isFinite(f.halfAway));
  const halfFor=halfRows.reduce((s,f)=>s+(f.isHome?f.halfHome:f.halfAway),0),halfAgainst=halfRows.reduce((s,f)=>s+(f.isHome?f.halfAway:f.halfHome),0);
  const firstHalf={played:halfRows.length,goalsFor:halfFor,goalsAgainst:halfAgainst,avgFor:halfRows.length?+(halfFor/halfRows.length).toFixed(3):null,avgAgainst:halfRows.length?+(halfAgainst/halfRows.length).toFixed(3):null,over05:halfRows.length?halfRows.filter(f=>f.halfHome+f.halfAway>0).length/halfRows.length:null};
- return {matches:rows,played:rows.length,won,drawn,lost,goalsFor:gf,goalsAgainst:ga,avgFor:rows.length?+(gf/rows.length).toFixed(2):null,avgAgainst:rows.length?+(ga/rows.length).toFixed(2):null,btts:rows.length?rows.filter(f=>f.home>0&&f.away>0).length/rows.length:null,over25:rows.length?rows.filter(f=>f.home+f.away>2.5).length/rows.length:null,firstHalf,venue};
+ const form=rows.slice(0,5).map(f=>{const scored=f.isHome?f.home:f.away,conceded=f.isHome?f.away:f.home;return scored>conceded?'V':scored===conceded?'E':'Î';}).join(' · ');
+ return {matches:rows,form,played:rows.length,won,drawn,lost,goalsFor:gf,goalsAgainst:ga,avgFor:rows.length?+(gf/rows.length).toFixed(2):null,avgAgainst:rows.length?+(ga/rows.length).toFixed(2):null,btts:rows.length?rows.filter(f=>f.home>0&&f.away>0).length/rows.length:null,over25:rows.length?rows.filter(f=>f.home+f.away>2.5).length/rows.length:null,firstHalf,venue};
 }
 async function apiFootballGet(path,key){return readJson(APIFOOTBALL+path,{'x-apisports-key':key,'Accept':'application/json'});}
 async function findApiTeam(name,key){
