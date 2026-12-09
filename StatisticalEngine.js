@@ -83,7 +83,7 @@ export function probabilityForMarket(model,market,selection,homeTeam='',awayTeam
   const line=percentLine(selection)??percentLine(m);
   const isHome=(m.includes(marketText(homeTeam))||/home|gazde/.test(m));
   const isAway=(m.includes(marketText(awayTeam))||/away|oaspeti/.test(m));
-  if(!Number.isFinite(line)||(!isHome&&!isAway))return null;
+  if(!Number.isFinite(line)||line>2.5||(!isHome&&!isAway))return null;
   const key=(isHome?'home':'away')+(line<=0.5?'Over05':line<=1.5?'Over15':'Over25');
   const over=model.teamGoals[key];
   return /under|sub/.test(s)?1-over:over;
