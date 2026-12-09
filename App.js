@@ -102,7 +102,7 @@ function isManualPickExpired(pick,now=Date.now()){
  return !Number.isNaN(date.getTime())&&now>=date.getTime()+48*60*60*1000;
 }
 function cleanExpiredManualTickets(list){return [0,1].map(i=>arr(list?.[i]).filter(pick=>!isManualPickExpired(pick)));}
-function pruneMatches(matches,tickets){return [...new Map(arr(matches).filter(e=>e&&eventMarketRows(e,{includeAll:true,allowAnyOdds:true}).length>0).map(e=>[String(e.event_id??e.id),e])).values()];}
+function pruneMatches(matches,tickets){return [...new Map(arr(matches).filter(e=>e&&(e.event_id??e.id)!==undefined&&(e.event_id??e.id)!==null).map(e=>[String(e.event_id??e.id),e])).values()];}
 function isGoalRangeOutcome(outcome,line=''){const s=String(outcome||'')+' '+String(line??'');return /(?:^|\D)([1-3])\s*[-–]\s*([3-6])(?:\D|$)/.test(s);}
 function isIntervalMarket(market,outcome='',line=''){return /(goal.?range|goal.?interval|goals.?range|goals.?interval|goal.?band|total.?goals.?range|total.?goal.?range|goals.?scored.?range|exact.?goals.?range)/i.test(String(market||''))||isGoalRangeOutcome(outcome,line);}
 function isHighOverUnder(outcome,line,market){const n=norm(String(market||'')+' '+String(outcome||''));if(!/(total|over|under|goals|team total)/.test(n))return false;const raw=String(line??'')||((String(outcome||'').match(/(?:over|under)\s*(\d+(?:[.,]\d+)?)/i)||[])[1]||'');const value=Number(String(raw).replace(',','.').match(/\d+(?:\.\d+)?/)?.[0]);return Number.isFinite(value)&&value>=6.5;}
@@ -277,6 +277,7 @@ function buildTickets(picks){
  const appearances=new Map(),tickets=[],signatures=new Set();
  const targets=[50,50,40,40],logMax=Math.log(100000),beamWidth=5000,bucketWidth=0.035;
  for(let ticketNo=1;ticketNo<=4;ticketNo++){
+  const logTarget=Math.log(targets[ticketNo-1]||TARGET);
   const eventOptions=[];
   for(const [id,options] of byEvent){
    if((appearances.get(id)||0)>=MAX_MATCH_APPEARANCES)continue;
@@ -503,6 +504,9 @@ export default function App(){
      setSports(dailyCache.sports||[]);setMarkets(dailyCache.markets||[]);
      setCatalogCount(arr(dailyCache.markets).length);setEligibleCount(arr(dailyCache.markets).filter(eligible).length);
      const visible=cachedEvents.filter(e=>eventMarketRows(e).length>0);
+     const cachedSaved=[...new Map([...savedMatches,...cachedEvents].filter(e=>e&&(e.event_id??e.id)!==undefined&&(e.event_id??e.id)!==null).map(e=>[String(e.event_id??e.id),e])).values()];
+     setSavedMatches(cachedSaved);
+     await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(cachedSaved));
      setEvents(visible);
      const picks=collectPicks(cachedEvents),built=buildTickets(picks);
      const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));await archiveGeneratedTickets(added);
@@ -594,8 +598,8 @@ export default function App(){
     await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(dailySnapshot));
     const picks=collectPicks(ev);
     const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
-    const cached=withOdds.map(e=>({...e,event_date:eventTime(e)}));
-    const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id),e])).values()];
+    const cached=ev.filter(e=>e&&(e.event_id??e.id)!==undefined&&(e.event_id??e.id)!==null).map(e=>({...e,event_date:eventTime(e)}));
+    const merged=[...new Map([...savedMatches,...cached].map(e=>[String(e.event_id??e.id),e])).values()];
     const keptMatches=pruneMatches(merged,savedTickets);setSavedMatches(keptMatches);await AsyncStorage.setItem(STORE_MATCHES,JSON.stringify(keptMatches));
     const built=buildTickets(picks);
     const added=built.map(t=>({...t,createdAt:new Date().toISOString(),legs:t.legs.map(p=>({...p,state:'pending'}))}));await archiveGeneratedTickets(added);
