@@ -93,8 +93,15 @@ function ticketExpiryTime(ticket){
  return dates.length?Math.max(...dates)+48*60*60*1000:null;
 }
 function isTicketExpired(ticket,now=Date.now()){const expiry=ticketExpiryTime(ticket);return expiry!==null&&now>=expiry;}
-function cleanExpiredTickets(list){return arr(list);}
-function cleanExpiredManualTickets(list){return [0,1].map(i=>arr(list?.[i]));}
+function cleanExpiredTickets(list){return arr(list).filter(ticket=>!isTicketExpired(ticket));}
+function isManualPickExpired(pick,now=Date.now()){
+ const raw=pick?.when||pick?.event_date||pick?.start_time||'';
+ if(!raw)return false;
+ const n=typeof raw==='number'||/^\\d{10,13}$/.test(String(raw))?Number(raw):NaN;
+ const date=Number.isFinite(n)?new Date(n<1e12?n*1000:n):new Date(raw);
+ return !Number.isNaN(date.getTime())&&now>=date.getTime()+48*60*60*1000;
+}
+function cleanExpiredManualTickets(list){return [0,1].map(i=>arr(list?.[i]).filter(pick=>!isManualPickExpired(pick)));}
 function pruneMatches(matches,tickets){return [...new Map(arr(matches).filter(e=>e&&eventMarketRows(e,{includeAll:true,allowAnyOdds:true}).length>0).map(e=>[String(e.event_id??e.id),e])).values()];}
 function isGoalRangeOutcome(outcome,line=''){const s=String(outcome||'')+' '+String(line??'');return /(?:^|\D)([1-3])\s*[-–]\s*([3-6])(?:\D|$)/.test(s);}
 function isIntervalMarket(market,outcome='',line=''){return /(goal.?range|goal.?interval|goals.?range|goals.?interval|goal.?band|total.?goals.?range|total.?goal.?range|goals.?scored.?range|exact.?goals.?range)/i.test(String(market||''))||isGoalRangeOutcome(outcome,line);}
