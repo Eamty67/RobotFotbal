@@ -33,7 +33,8 @@ function firstHalfModel(home,away){
  const expectedTotal=expectedHome+expectedAway;
  const over05=1-Math.exp(-expectedTotal);
  const confidence=Math.min(1,Math.min(hf.played,af.played)/10);
- return {firstHalfAvailable:true,firstHalfExpectedHome:expectedHome,firstHalfExpectedAway:expectedAway,firstHalfExpectedTotal:expectedTotal,firstHalfOver05:clamp(over05,0,1),firstHalfUnder05:clamp(1-over05,0,1),firstHalfSampleSize:hf.played+af.played,firstHalfHomeSample:hf.played,firstHalfAwaySample:af.played,firstHalfConfidence:confidence,firstHalfMethod:'Poisson · goluri la pauză din rezultate istorice verificate'};
+ const over15=clamp(1-Math.exp(-expectedTotal)*(1+expectedTotal),0,1);
+ return {firstHalfAvailable:true,firstHalfExpectedHome:expectedHome,firstHalfExpectedAway:expectedAway,firstHalfExpectedTotal:expectedTotal,firstHalfOver05:clamp(over05,0,1),firstHalfUnder05:clamp(1-over05,0,1),firstHalfOver15:over15,firstHalfUnder15:1-over15,firstHalfSampleSize:hf.played+af.played,firstHalfHomeSample:hf.played,firstHalfAwaySample:af.played,firstHalfConfidence:confidence,firstHalfMethod:'Poisson · goluri la pauză din rezultate istorice verificate'};
 }
 export function buildStatisticalModel(api){
  if(!api?.available||!api.home||!api.away)return {available:false,reason:api?.reason||'Datele API-Football nu sunt disponibile.',firstHalfAvailable:false};
