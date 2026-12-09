@@ -350,9 +350,9 @@ export default function App(){
   const lower=String(path).toLowerCase();
   const cacheTtl=lower==='/sports'||lower==='/markets'?24*60*60*1000:
    lower.includes('/sports/dates')?6*60*60*1000:
-   /\\/markets\\?/.test(lower)?10*60*1000:
-   /\\/events\\/[^/]+\\/markets/.test(lower)?5*60*1000:
-   /\\/events\\/\\d{4}-\\d{2}-\\d{2}/.test(lower)?30*60*1000:15*60*1000;
+   /\/markets\?/.test(lower)?10*60*1000:
+   /\/events\/[^/]+\/markets/.test(lower)?5*60*1000:
+   /\/events\/\d{4}-\d{2}-\d{2}/.test(lower)?30*60*1000:15*60*1000;
   try{const cached=JSON.parse(await AsyncStorage.getItem(cacheKey)||'null');if(cached?.savedAt&&Date.now()-cached.savedAt<cacheTtl&&cached.data)return cached.data;}catch(_){}
   const savedUntil=Number(await AsyncStorage.getItem(STORE_API_COOLDOWN)||0);
   if(savedUntil>Date.now()){
