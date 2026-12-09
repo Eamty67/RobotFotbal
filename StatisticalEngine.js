@@ -49,3 +49,67 @@ export function buildStatisticalModel(api){
  const confidenceIndex=Math.min(100,Math.round(20+Math.min(homeVenue.played,10)*2+Math.min(awayVenue.played,10)*2+Math.min((api.h2h||[]).length,5)*2+(api.injuries?.available?5:0)+(api.lineups?.available?5:0)));
  return {available:true,method:'Poisson · medii atac/apărare · avantaj teren propriu',confidenceIndex,expectedHome,expectedAway,expectedTotal:expectedHome+expectedAway,...markets,...firstHalfModel(h.homeVenue?.firstHalf?.played>=3?h.homeVenue:h, a.awayVenue?.firstHalf?.played>=3?a.awayVenue:a),distribution,confidence,confidenceLabel:confidence>=0.8?'eșantion bun':confidence>=0.5?'eșantion mediu':'eșantion redus',sampleSize:homeVenue.played+awayVenue.played,homeSample:homeVenue.played,awaySample:awayVenue.played,venueFallback:homeVenue===h||awayVenue===a,limitations:['Modelul estimează piețele de goluri și rezultat din scorurile istorice.','Estimarea primei reprize folosește exclusiv scorurile la pauză returnate de API-Football.','Nu estimează cornere, cartonașe, șuturi sau statistici de jucători fără seturi istorice specifice.','Modelul Poisson presupune independența golurilor echipelor.']};
 }
+const marketText=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9x-]+/g,' ').replace(/\s+/g,' ').trim();
+const percentLine=x=>{const m=String(x??'').match(/(\d+(?:[.,]\d+)?)/);return m?Number(m[1].replace(',','.')):null;};
+function poissonAtLeast(lambda,threshold){let p=0;for(let k=0;k<threshold;k++)p+=poisson(lambda,k);return clamp(1-p,0,1);}
+export function probabilityForMarket(model,market,selection,homeTeam='',awayTeam=''){
+ if(!model?.available)return null;
+ const m=marketText(market),s=marketText(selection),both=m+' '+s;
+ if(/first half|1st half|first period|prima repriza|totals first half/.test(both)){
+  if(!model.firstHalfAvailable)return null;
+  const line=percentLine(selection)??percentLine(market)??0.5;
+  if(/under|sub/.test(s))return line===0.5?model.firstHalfUnder05:clamp(1-poissonAtLeast(model.firstHalfExpectedTotal,Math.floor(line)+1),0,1);
+  if(/over|peste/.test(s))return line===0.5?model.firstHalfOver05:poissonAtLeast(model.firstHalfExpectedTotal,Math.floor(line)+1);
+  return null;
+ }
+ if(/double chance|sansa dubla/.test(m)){
+  if(/1x/.test(s))return model.doubleChance['1X'];
+  if(/x2/.test(s))return model.doubleChance.X2;
+  if(/12|no draw|fara egal/.test(s))return model.doubleChance['12'];
+  return null;
+ }
+ if(/both teams|btts|ambele marcheaza|gg/.test(both))return /no|nu|fara/.test(s)?model.bttsNo:model.btts;
+ if(/exact score|correct score|scor exact/.test(m)){
+  const score=s.match(/(\d+)\s*[-:]\s*(\d+)/);
+  if(!score)return null;
+  return model.distribution?.find(x=>x.home===Number(score[1])&&x.away===Number(score[2]))?.p??null;
+ }
+ if(/goal range|goal interval|goals range|interval goluri|range/.test(m)||/^\d+\s*[-–]\s*\d+$/.test(s)){
+  const range=(s+' '+m).match(/(\d+)\s*[-–]\s*(\d+)/);
+  return range?model.ranges[Number(range[1])+'-'+Number(range[2])]??null:null;
+ }
+ if(/team total|team goals|goluri echipa/.test(m)){
+  const line=percentLine(selection)??percentLine(m);
+  const isHome=(m.includes(marketText(homeTeam))||/home|gazde/.test(m));
+  const isAway=(m.includes(marketText(awayTeam))||/away|oaspeti/.test(m));
+  if(!Number.isFinite(line)||(!isHome&&!isAway))return null;
+  const key=(isHome?'home':'away')+(line<=0.5?'Over05':line<=1.5?'Over15':'Over25');
+  const over=model.teamGoals[key];
+  return /under|sub/.test(s)?1-over:over;
+ }
+ if(/moneyline|match result|1x2|winner|rezultat meci/.test(m)){
+  if(/draw|tie|egal/.test(s))return model.draw;
+  if(/home|gazde/.test(s)||marketText(homeTeam)&&s===marketText(homeTeam))return model.homeWin;
+  if(/away|oaspeti/.test(s)||marketText(awayTeam)&&s===marketText(awayTeam))return model.awayWin;
+  return null;
+ }
+ if(/total|goals|over|under|goluri/.test(m+' '+s)){
+  const line=percentLine(selection)??percentLine(market);
+  if(!Number.isFinite(line))return null;
+  const key=String(line).replace('.','_');
+  const over=model.totals['over'+key];
+  const under=model.underTotals?.['under'+key]??model.totals['under'+key];
+  if(/under|sub/.test(s))return under??(Number.isFinite(over)?1-over:null);
+  if(/over|peste/.test(s))return over??null;
+ }
+ return null;
+}
+export function evaluateMarketValue(model,row,homeTeam='',awayTeam=''){
+ const probability=probabilityForMarket(model,row.baseMarket||row.market,row.selection+(row.line!==''&&row.line!==undefined?' '+row.line:''),homeTeam,awayTeam);
+ const odds=Number(row.odd);
+ if(!Number.isFinite(probability)||!Number.isFinite(odds)||odds<=1)return null;
+ const marketProbability=Number.isFinite(row.prob)?row.prob:1/odds;
+ const edge=probability-marketProbability;
+ const expectedReturn=probability*odds-1;
+ return {probability,marketProbability,fairOdds:1/probability,edge,expectedReturn,label:edge>=0.05?'AVANTAJĂ MODEL ≥5 pp':edge>=0.02?'AVANTAJĂ MICĂ':'FĂRĂ AVANTAJ CLAR'};
+}
