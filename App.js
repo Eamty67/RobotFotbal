@@ -353,16 +353,23 @@ export default function App(){
    setStatus('Scanarea zilnică este disponibilă local: '+cache.events.length+' meciuri salvate. Cererile noi vor folosi aceste date fără apel API.');
   }
  }catch(e){setStatus('Nu am putut încărca memoria scanării zilnice: '+e.message);}})();},[]);
+ const clearObsoleteApiCache=async()=>{
+  try{
+   const keys=await AsyncStorage.getAllKeys();
+   const obsolete=keys.filter(k=>k.startsWith('rundown_response_v2_')&&!['rundown_response_v2_/sports','rundown_response_v2_/markets'].includes(k));
+   for(let i=0;i<obsolete.length;i+=100)await AsyncStorage.multiRemove(obsolete.slice(i,i+100));
+   return obsolete.length;
+  }catch(_){return 0;}
+ };
  const request=async(path)=>{
-  // Cache persistent pe telefon pentru a evita cererile identice.
   const cacheKey='rundown_response_v2_'+path;
   const lower=String(path).toLowerCase();
-  const cacheTtl=lower==='/sports'||lower==='/markets'?24*60*60*1000:
-   lower.includes('/sports/dates')?6*60*60*1000:
-   /\/markets\?/.test(lower)?10*60*1000:
-   /\/events\/[^/]+\/markets/.test(lower)?5*60*1000:
-   /\/events\/\d{4}-\d{2}-\d{2}/.test(lower)?30*60*1000:15*60*1000;
-  try{const cached=JSON.parse(await AsyncStorage.getItem(cacheKey)||'null');if(cached?.savedAt&&Date.now()-cached.savedAt<cacheTtl&&cached.data)return cached.data;}catch(_){}
+  // Persistăm numai cataloagele globale. Răspunsurile cu evenimente și cote
+  // pot avea sute de KB și umpleau AsyncStorage (SQLITE_FULL).
+  const cacheable=lower==='/sports'||lower==='/markets';
+  if(cacheable){
+   try{const cached=JSON.parse(await AsyncStorage.getItem(cacheKey)||'null');if(cached?.savedAt&&Date.now()-cached.savedAt<24*60*60*1000&&cached.data)return cached.data;}catch(_){}
+  }
   const savedUntil=Number(await AsyncStorage.getItem(STORE_API_COOLDOWN)||0);
   if(savedUntil>Date.now()){
    const seconds=Math.ceil((savedUntil-Date.now())/1000);
@@ -380,13 +387,19 @@ export default function App(){
    const retryMs=Number.isFinite(parsed)&&parsed>0?parsed*1000:3600000;
    const until=Date.now()+retryMs;
    await AsyncStorage.setItem(STORE_API_COOLDOWN,String(until));
-   let detail=body.slice(0,260).replace(/\s+/g,' ').trim();
+   let detail=body.slice(0,260).replace(/\\s+/g,' ').trim();
    throw new Error('Limită API 429. TheRundown a refuzat temporar solicitarea. Pauză: aproximativ '+Math.ceil(retryMs/60000)+' minute. '+(detail?'Detalii API: '+detail:'Aplicația a salvat perioada de pauză și nu va mai trimite cereri până expiră.'));
   }
   if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));
-  try{const parsed=JSON.parse(body);try{await AsyncStorage.setItem(cacheKey,JSON.stringify({savedAt:Date.now(),data:parsed}));}catch(_){}return parsed;}catch(e){throw new Error('Răspuns API invalid.');}
+  let parsed;
+  try{parsed=JSON.parse(body);}catch(_){throw new Error('Răspuns API invalid.');}
+  if(cacheable){
+   try{await AsyncStorage.setItem(cacheKey,JSON.stringify({savedAt:Date.now(),data:parsed}));}
+   catch(storageError){await clearObsoleteApiCache();try{await AsyncStorage.setItem(cacheKey,JSON.stringify({savedAt:Date.now(),data:parsed}));}catch(_){/* Datele API rămân utilizabile în memorie chiar dacă telefonul nu permite cache. */}}
+  }
+  return parsed;
  };
- const searchManualMatch=async()=>{
+const searchManualMatch=async()=>{
   const q=manualMatchQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
   const date=String(manualMatchDate||'').trim();
   if(!q){Alert.alert('Introdu meciul','Scrie numele echipelor, de exemplu Arsenal Chelsea.');return;}
@@ -481,6 +494,7 @@ export default function App(){
  const loadCatalog=async()=>{
   if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia TheRundown.');
   setBusy(true);
+  await clearObsoleteApiCache();
   try{
    const day=localDayKey();
    const cached=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_CATALOG)||'null');
@@ -492,7 +506,8 @@ export default function App(){
    }
    const s=await request('/sports');const m=await request('/markets');
    const ss=arr(s.sports||s.data||s),mm=arr(m.markets||m.data||m);
-   await AsyncStorage.setItem(STORE_DAILY_CATALOG,JSON.stringify({day,sports:ss,markets:mm,savedAt:new Date().toISOString()}));
+   try{await AsyncStorage.setItem(STORE_DAILY_CATALOG,JSON.stringify({day,sports:ss,markets:mm,savedAt:new Date().toISOString()}));}
+   catch(storageError){throw new Error('Catalogul a fost primit de la API, dar telefonul nu are spațiu pentru salvarea lui. Datele vechi de cache au fost curățate; eliberează spațiu în memoria telefonului și reîncearcă. Detalii: '+storageError.message);}
    setSports(ss);setMarkets(mm);const elig=mm.filter(eligible);setCatalogCount(mm.length);setEligibleCount(elig.length);
    setStatus('Catalog zilnic salvat: '+ss.length+' competiții, '+mm.length+' piețe totale. Nu va fi cerut din nou API-ului astăzi.');
   }catch(e){setStatus(e.message);}finally{setBusy(false);}
