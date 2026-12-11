@@ -387,7 +387,7 @@ export default function App(){
    const retryMs=Number.isFinite(parsed)&&parsed>0?parsed*1000:3600000;
    const until=Date.now()+retryMs;
    await AsyncStorage.setItem(STORE_API_COOLDOWN,String(until));
-   let detail=body.slice(0,260).replace(/\\s+/g,' ').trim();
+   let detail=body.slice(0,260).replace(/\s+/g,' ').trim();
    throw new Error('Limită API 429. TheRundown a refuzat temporar solicitarea. Pauză: aproximativ '+Math.ceil(retryMs/60000)+' minute. '+(detail?'Detalii API: '+detail:'Aplicația a salvat perioada de pauză și nu va mai trimite cereri până expiră.'));
   }
   if(!response.ok)throw new Error('HTTP '+response.status+': '+body.slice(0,220));
