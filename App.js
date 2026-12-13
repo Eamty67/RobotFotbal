@@ -346,8 +346,7 @@ export default function App(){
   const catalog=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_CATALOG)||'null');
   if(catalog?.day===day){setSports(arr(catalog.sports));setMarkets(arr(catalog.markets));setCatalogCount(arr(catalog.markets).length);setEligibleCount(arr(catalog.markets).filter(eligible).length);}
   const cache=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_SCAN)||'null');
-  if(cache?.day===day&&Array.isArray(cache.events)){
-   setSports(arr(cache.sports));setMarkets(arr(cache.markets));setEvents(cache.events.filter(e=>eventMarketRows(e).length>0));
+  if(cache?.day===day&&Array.isArray(cache.events)){   setSports(arr(cache.sports));setMarkets(arr(cache.markets));setEvents(cache.events.filter(e=>eventMarketRows(e).length>0));
    setCatalogCount(arr(cache.markets).length);setEligibleCount(arr(cache.markets).filter(eligible).length);
    setLastUpdate(new Date(cache.scannedAt||Date.now()).toLocaleString());
    setStatus('Scanarea zilnică este disponibilă local: '+cache.events.length+' meciuri salvate. Cererile noi vor folosi aceste date fără apel API.');
@@ -404,11 +403,37 @@ const searchManualMatch=async()=>{
   const date=String(manualMatchDate||'').trim();
   if(!q){Alert.alert('Introdu meciul','Scrie numele echipelor, de exemplu Arsenal Chelsea.');return;}
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){Alert.alert('Data invalidă','Introdu data în format AAAA-LL-ZZ.');return;}
-  if(!key.trim()){Alert.alert('Cheie API lipsă','Salvează cheia TheRundown în Setări pentru căutarea online.');return;}
   const tokens=q.split(' ').filter(x=>x.length>1&&!['vs','v','the','fc','cf','ac','sc'].includes(x));
   if(!tokens.length){Alert.alert('Căutare prea scurtă','Introdu numele ambelor echipe.');return;}
   setBusy(true);setManualCalcMatches([]);setManualCalcSelectedId(null);setManualCalcStatus('Conectare la TheRundown…');
-  setProgress('Încarc lista competițiilor de fotbal și caut meciul online…');
+  setProgress('Verific mai întâi meciurile deja salvate pe telefon…');
+  // Prioritate memorie locală: meciurile cu cote salvate nu consumă credite TheRundown.
+  const localPool=mergeSavedMatchLists(savedMatches,events,manualCalcMatches.map(x=>x?.event).filter(Boolean));
+  const localMatch=localPool.find(ev=>{
+   const when=eventTime(ev);
+   if(!when||String(when).slice(0,10)!==date)return false;
+   const teams=eventTeams(ev);
+   const hay=(teams.home+' '+teams.away).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\\s+/g,' ');
+   return tokens.every(token=>hay.includes(token));
+  });
+  if(localMatch){
+   const rows=eventMarketRows(localMatch,{includeAll:true,allowAnyOdds:true});
+   const item={event:localMatch,score:tokens.length,teams:eventTeams(localMatch),rowsCount:rows.length};
+   setManualCalcMatches([item]);
+   setManualCalcSelectedId(String(localMatch.event_id??localMatch.id));
+   setEvents(prev=>mergeSavedMatchLists(prev,[localMatch]));
+   setManualCalcStatus(rows.length
+    ?'Meci găsit în memoria locală: '+item.teams.home+' – '+item.teams.away+'. Am folosit cotele deja salvate; 0 solicitări TheRundown.'
+    :'Meciul există deja în memoria locală, dar nu are cote salvate. Nu am consumat credite API.');
+   setStatus(rows.length
+    ?'Căutare individuală din memoria locală: '+item.teams.home+' – '+item.teams.away+'. Nu s-a apelat TheRundown.'
+    :'Meci găsit în lista salvată, fără cote memorate. Nu s-a apelat TheRundown.');
+   setProgress('');
+   setBusy(false);
+   return;
+  }
+  if(!key.trim()){const msg='Meciul nu este salvat local. Pentru a-i căuta online cotele, salvează cheia TheRundown în CONFIGURARE.';setManualCalcStatus(msg);setStatus(msg);setProgress('');setBusy(false);return;}
+  setProgress('Meciul nu există în lista salvată. Caut online numai meciul introdus…');
   try{
    let soccerSports=responseList({sports},'sports');
    if(!soccerSports.length){
@@ -696,8 +721,7 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
  const verifySaved=async()=>{
   const manualLegs=manualTickets.flatMap((legs,ticketIndex)=>arr(legs).map((p,pickIndex)=>({...p,_manualTicket:ticketIndex,_manualPick:pickIndex})));
   if(!savedTickets.length&&!manualLegs.length)return Alert.alert('Nu există bilete','Nu ai bilete generate sau manuale de verificat.');
-  setBusy(true);setProgress('Verific online rezultatele tuturor biletelor…');
-  let checked=0,updatedCount=0,failed=0;
+  setBusy(true);setProgress('Verific online rezultatele tuturor biletelor…');  let checked=0,updatedCount=0,failed=0;
   try{
    const map=new Map(arr(savedMatches).map(e=>[String(e.event_id??e.id),e]));
    const ids=[...new Set([...savedTickets.flatMap(t=>arr(t.legs).map(p=>String(p.eventId))),...manualLegs.map(p=>String(p.eventId))].filter(x=>x&&x!=='undefined'&&x!=='null'))];
