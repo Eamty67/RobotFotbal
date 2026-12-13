@@ -346,8 +346,7 @@ export default function App(){
   const catalog=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_CATALOG)||'null');
   if(catalog?.day===day){setSports(arr(catalog.sports));setMarkets(arr(catalog.markets));setCatalogCount(arr(catalog.markets).length);setEligibleCount(arr(catalog.markets).filter(eligible).length);}
   const cache=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_SCAN)||'null');
-  if(cache?.day===day&&Array.isArray(cache.events)){   setSports(arr(cache.sports));setMarkets(arr(cache.markets));setEvents(cache.events.filter(e=>eventMarketRows(e).length>0));
-   setCatalogCount(arr(cache.markets).length);setEligibleCount(arr(cache.markets).filter(eligible).length);
+  if(cache?.day===day&&Array.isArray(cache.events)){   setSports(arr(cache.sports));setMarkets(arr(cache.markets));setEvents(cache.events.filter(e=>eventMarketRows(e).length>0));   setCatalogCount(arr(cache.markets).length);setEligibleCount(arr(cache.markets).filter(eligible).length);
    setLastUpdate(new Date(cache.scannedAt||Date.now()).toLocaleString());
    setStatus('Scanarea zilnică este disponibilă local: '+cache.events.length+' meciuri salvate. Cererile noi vor folosi aceste date fără apel API.');
   }
@@ -413,7 +412,7 @@ const searchManualMatch=async()=>{
    const when=eventTime(ev);
    if(!when||String(when).slice(0,10)!==date)return false;
    const teams=eventTeams(ev);
-   const hay=(teams.home+' '+teams.away).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\\s+/g,' ');
+   const hay=(teams.home+' '+teams.away).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ');
    return tokens.every(token=>hay.includes(token));
   });
   if(localMatch){
@@ -696,8 +695,7 @@ const searchManualMatch=async()=>{
   finally{setProgress('');setBusy(false);}
  };
 const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadActionNetworkPopular();};
- const loadActionNetworkPopular=async()=>{
-  if(popularLoading)return;
+ const loadActionNetworkPopular=async()=>{  if(popularLoading)return;
   setPopularLoading(true);setPopularStatus('Conectare directă la statisticile publice Action Network…');
   try{
    const d=new Date(),date=String(d.getFullYear())+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
