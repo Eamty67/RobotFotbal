@@ -131,6 +131,7 @@ function roFootballText(value){
   [/Venue/gi,'Stadion'],[/Referee/gi,'Arbitru'],[/Coach/gi,'Antrenor'],[/Lineup/gi,'Formație'],
   [/Injuries/gi,'Accidentări'],[/Suspensions/gi,'Suspendări'],[/Insufficient sample/gi,'Eșantion insuficient'],
   [/Small sample/gi,'Eșantion redus'],[/Medium sample/gi,'Eșantion mediu'],[/Large sample/gi,'Eșantion mare']
+ ];
  for(const [pattern,replacement] of rules)text=text.replace(pattern,replacement);
  return text;
 }
