@@ -611,7 +611,9 @@ const searchManualMatch=async()=>{
     }
     const ids=soccer.map(s=>s.sport_id??s.id).filter(Boolean);
     setProgress('Verific calendarul TheRundown pentru '+ids.length+' competiții europene…');
-    const datesResponse=await request('/sports/dates?format=epoch&exclude_canceled=true&sport_ids='+ids.join(','));
+    const datesResponse=dailyCache?.day===day&&dailyCache.datesResponse
+     ?dailyCache.datesResponse
+     :await request('/sports/dates?format=epoch&exclude_canceled=true&sport_ids='+ids.join(','));
     const today=new Date();today.setUTCHours(0,0,0,0);
     const limit=new Date(today);limit.setUTCDate(limit.getUTCDate()+7);
     const tasks=[];
@@ -640,6 +642,9 @@ const searchManualMatch=async()=>{
        tasks.push({sp,date:d.toISOString().slice(0,10)});
       }
      }
+    }
+    if(!(dailyCache?.day===day&&dailyCache.datesResponse)){
+     await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify({day,scannedAt:new Date().toISOString(),sports,markets,datesResponse,events:arr(dailyCache?.events),completedBatches:arr(dailyCache?.completedBatches),complete:false,stats:{calendarDownloaded:true}}));
     }
     const allEvents=new Map(arr(dailyCache?.events).map(event=>[String(event.event_id??event.id),event]));
     const completedBatches=new Set(arr(dailyCache?.completedBatches));
@@ -672,7 +677,7 @@ const searchManualMatch=async()=>{
        }
       }
       completedBatches.add(batchKey);
-      const checkpoint={day,scannedAt:new Date().toISOString(),sports,markets,events:[...allEvents.values()],completedBatches:[...completedBatches],complete:false,stats:{competitions:soccer.length,calendarTasks:tasks.length,calls,marketsRequested,matches:allEvents.size}};
+      const checkpoint={day,scannedAt:new Date().toISOString(),sports,markets,datesResponse,events:[...allEvents.values()],completedBatches:[...completedBatches],complete:false,stats:{competitions:soccer.length,calendarTasks:tasks.length,calls,marketsRequested,matches:allEvents.size}};
       await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(checkpoint));
      }
      const current=[...allEvents.values()].filter(e=>eventMarketRows(e).length>0);
@@ -681,7 +686,7 @@ const searchManualMatch=async()=>{
     const ev=[...allEvents.values()];
     const totalBatches=tasks.reduce((n,task)=>n+Math.ceil(eligibleIds.length/12),0);
     const complete=completedBatches.size>=totalBatches;
-    const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,events:ev,completedBatches:[...completedBatches],complete,stats:{competitions:soccer.length,calendarTasks:tasks.length,totalBatches,completedBatches:completedBatches.size,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
+    const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,datesResponse,events:ev,completedBatches:[...completedBatches],complete,stats:{competitions:soccer.length,calendarTasks:tasks.length,totalBatches,completedBatches:completedBatches.size,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
     await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(dailySnapshot));
     const picks=collectPicks(ev);
     const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
