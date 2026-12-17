@@ -582,7 +582,7 @@ const searchManualMatch=async()=>{
    if(!key.trim())return Alert.alert('Cheie lipsă','Introdu cheia API.');
    const day=localDayKey();
    const dailyCache=JSON.parse(await AsyncStorage.getItem(STORE_DAILY_SCAN)||'null');
-   if(dailyCache?.day===day&&Array.isArray(dailyCache.events)){
+   if(dailyCache?.day===day&&dailyCache.complete===true&&Array.isArray(dailyCache.events)){
     setBusy(true);setProgress('Folosesc scanarea zilnică salvată. Nu apelez TheRundown…');
     try{
      const cachedEvents=dailyCache.events;
@@ -591,7 +591,7 @@ const searchManualMatch=async()=>{
      const visible=cachedEvents.filter(e=>eventMarketRows(e).length>0);
      setEvents(visible);
      setLastUpdate(new Date(dailyCache.scannedAt||Date.now()).toLocaleString());
-     setStatus('Scanarea salvată a fost reutilizată: '+cachedEvents.length+' meciuri disponibile. Niciun meci și niciun bilet nu au fost salvate automat. Folosește SALVEAZĂ MEciul sau generatorul manual numai când dorești.');
+     setStatus('Scanarea zilnică este completă: '+cachedEvents.length+' meciuri disponibile. Datele și piețele sunt citite din telefon; 0 credite API consumate astăzi pentru această scanare. Niciun meci și niciun bilet nu au fost salvate automat. Folosește SALVEAZĂ MEciul sau generatorul manual numai când dorești.');
     }catch(e){setStatus('Eroare la folosirea scanării salvate: '+e.message);}
     finally{setProgress('');setBusy(false);}
     return;
@@ -641,7 +641,9 @@ const searchManualMatch=async()=>{
       }
      }
     }
-    const allEvents=new Map();let calls=0,marketCatalogCalls=0,marketsRequested=0;
+    const allEvents=new Map(arr(dailyCache?.events).map(event=>[String(event.event_id??event.id),event]));
+    const completedBatches=new Set(arr(dailyCache?.completedBatches));
+    let calls=0,marketCatalogCalls=0,marketsRequested=0,skippedBatches=0;
     for(let ti=0;ti<tasks.length;ti++){
      const task=tasks[ti],sid=task.sp.sport_id??task.sp.id;
      setProgress('Catalog piețe: '+sportLabel(task.sp)+' · '+task.date+' · '+(ti+1)+'/'+tasks.length);
@@ -652,7 +654,9 @@ const searchManualMatch=async()=>{
      for(let i=0;i<availableIds.length;i+=12)batches.push(availableIds.slice(i,i+12));
      for(let bi=0;bi<batches.length;bi++){
       const batch=batches[bi];
-      setProgress('Citesc '+sportLabel(task.sp)+' · '+task.date+' · lot piețe '+(bi+1)+'/'+batches.length+' · '+(calls+1)+' solicitări de cote');
+      const batchKey=sid+'|'+task.date+'|'+batch.join(',');
+      if(completedBatches.has(batchKey)){skippedBatches++;continue;}
+      setProgress('Descarc '+sportLabel(task.sp)+' · '+task.date+' · lot piețe '+(bi+1)+'/'+batches.length+' · '+(calls+1)+' solicitări noi');
       const path='/sports/'+sid+'/events/'+task.date+'?market_ids='+batch.join(',')+'&affiliate_ids='+BOOKS+'&main_line=false&hide_closed=true';
       const data=await request(path);
       calls++;marketsRequested+=batch.length;
@@ -667,18 +671,23 @@ const searchManualMatch=async()=>{
         if(!known.has(mk)){target.markets.push(market);known.add(mk);}
        }
       }
+      completedBatches.add(batchKey);
+      const checkpoint={day,scannedAt:new Date().toISOString(),sports,markets,events:[...allEvents.values()],completedBatches:[...completedBatches],complete:false,stats:{competitions:soccer.length,calendarTasks:tasks.length,calls,marketsRequested,matches:allEvents.size}};
+      await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(checkpoint));
      }
      const current=[...allEvents.values()].filter(e=>eventMarketRows(e).length>0);
      setEvents(current);
     }
     const ev=[...allEvents.values()];
-    const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,events:ev,stats:{competitions:soccer.length,calendarTasks:tasks.length,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
+    const totalBatches=tasks.reduce((n,task)=>n+Math.ceil(eligibleIds.length/12),0);
+    const complete=completedBatches.size>=totalBatches;
+    const dailySnapshot={day:localDayKey(),scannedAt:new Date().toISOString(),sports,markets,events:ev,completedBatches:[...completedBatches],complete,stats:{competitions:soccer.length,calendarTasks:tasks.length,totalBatches,completedBatches:completedBatches.size,marketCatalogCalls,calls,marketsRequested,matches:ev.length}};
     await AsyncStorage.setItem(STORE_DAILY_SCAN,JSON.stringify(dailySnapshot));
     const picks=collectPicks(ev);
     const withOdds=ev.filter(e=>eventMarketRows(e).length>0);
     setLastUpdate(new Date().toLocaleString());setProgress('');
     setEvents(withOdds);
-    const message='Scanare terminată: '+soccer.length+' competiții europene · '+tasks.length+' zile/competiție · '+calls+' solicitări de cote · '+marketsRequested+' ID-uri de piață cerute · '+withOdds.length+' meciuri cu piețe/cote · '+(ev.length-withOdds.length)+' meciuri fără cote · '+picks.length+' selecții eligibile. Niciun meci și niciun bilet nu au fost salvate automat. Alege manual meciurile pe care dorești să le salvezi și generează bilete numai la cerere.';
+    const message='Descărcare zilnică '+(complete?'completă':'parțială')+': '+soccer.length+' competiții europene · '+tasks.length+' zile/competiție · '+calls+' solicitări API noi · '+skippedBatches+' loturi reutilizate din cache · '+completedBatches.size+'/'+totalBatches+' loturi descărcate · '+withOdds.length+' meciuri cu piețe/cote · '+picks.length+' selecții eligibile. Datele fiecărui lot sunt salvate imediat; dacă scanarea se întrerupe, la reluare se descarcă numai loturile lipsă. După finalizare, restul zilei se folosesc datele locale, fără alte credite API. Meciurile și biletele nu se salvează automat.';
     setStatus(message);
    }catch(e){setProgress('');setStatus(e.message);}
    finally{setBusy(false);}
