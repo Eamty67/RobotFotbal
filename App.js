@@ -824,24 +824,29 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
   {tab!=='hub'&&<View style={styles.pageNav}><Pressable onPress={goBack} style={styles.homeButton}><Text style={styles.homeButtonText}>‹ ÎNAPOI</Text></Pressable><Text style={styles.pageName}>{({analiza:'ANALIZĂ STATISTICĂ',populare:'MECIURI POPULARE',meciuri:'MECIURI ȘI PIEȚE',bilete:'BILETELE MELE',istoric:'PERFORMANȚĂ',setari:'CONFIGURARE'})[tab]||'FOTBAL HUB'}</Text></View>}
   <ScrollView contentContainerStyle={styles.content}>
   {tab==='hub'&&<>
-  <View style={styles.homeTop}>
-   <Text style={styles.homeEyebrow}>BINE AI VENIT ÎN</Text>
-   <Text style={styles.homeTitle}>FOTBAL HUB</Text>
-   <Text style={styles.homeSubtitle}>Meciuri, cote reale și statistici. Totul într-un singur loc.</Text>
+  <View style={styles.dashHeader}>
+   <Text style={styles.dashBrand}>FOTBAL HUB</Text>
+   <Text style={styles.dashSub}>EUROPA  ·  THERUNDOWN API v2  ·  COTE REALE</Text>
+   <Text style={styles.dashUpdated}>ACTUALIZAT {lastUpdate||'ÎNCĂ NEACTUALIZAT'}</Text>
   </View>
-  <View style={styles.homeStats}>
-   <View style={styles.homeStat}><Text style={styles.homeStatValue}>{totalEvents}</Text><Text style={styles.homeStatLabel}>MECIURI</Text></View>
-   <View style={styles.homeStat}><Text style={styles.homeStatValue}>{catalogCount}</Text><Text style={styles.homeStatLabel}>PIEȚE API</Text></View>
-   <View style={styles.homeStat}><Text style={styles.homeStatValue}>{savedTickets.length}</Text><Text style={styles.homeStatLabel}>BILETE</Text></View>
+  <Text style={styles.dashSection}>TABLOU GENERAL</Text>
+  <View style={styles.dashMetrics}>
+   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{events.length}</Text><Text style={styles.dashLabel}>MECIURI</Text></View>
+   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{sports.length}</Text><Text style={styles.dashLabel}>COMPETIȚII EU</Text></View>
+   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{events.reduce((n,e)=>n+eventMarketRows(e).length,0)}</Text><Text style={styles.dashLabel}>COTE</Text></View>
+   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{new Set(events.flatMap(e=>eventMarketRows(e).map(r=>String(r.book)))).size}</Text><Text style={styles.dashLabel}>CASE</Text></View>
+   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{savedTickets.length+manualTickets.filter(x=>arr(x).length>0).length}</Text><Text style={styles.dashLabel}>BILETE</Text></View>
   </View>
-  <Text style={styles.homeSection}>CE VREI SĂ FACI?</Text>
-  <Pressable style={styles.homeAction} onPress={()=>setTab('meciuri')}><View style={styles.homeActionIcon}><Text style={styles.homeActionGlyph}>⚽</Text></View><View style={styles.homeActionCopy}><Text style={styles.homeActionTitle}>Meciuri și piețe</Text><Text style={styles.homeActionDesc}>Vezi meciurile și toate cotele disponibile</Text></View><Text style={styles.homeActionArrow}>›</Text></Pressable>
-  <Pressable style={styles.homeAction} onPress={()=>setTab('analiza')}><View style={styles.homeActionIcon}><Text style={styles.homeActionGlyph}>▥</Text></View><View style={styles.homeActionCopy}><Text style={styles.homeActionTitle}>Analiză statistică</Text><Text style={styles.homeActionDesc}>Actualizează datele și calculează probabilitățile</Text></View><Text style={styles.homeActionArrow}>›</Text></Pressable>
-  <Pressable style={styles.homeAction} onPress={()=>setTab('bilete')}><View style={styles.homeActionIcon}><Text style={styles.homeActionGlyph}>▣</Text></View><View style={styles.homeActionCopy}><Text style={styles.homeActionTitle}>Biletele mele</Text><Text style={styles.homeActionDesc}>Bilete salvate și verificarea rezultatelor</Text></View><Text style={styles.homeActionArrow}>›</Text></Pressable>
-  <Pressable style={styles.homeAction} onPress={()=>{setTab('populare');loadActionNetworkPopular();}}><View style={styles.homeActionIcon}><Text style={styles.homeActionGlyph}>↗</Text></View><View style={styles.homeActionCopy}><Text style={styles.homeActionTitle}>Meciuri populare</Text><Text style={styles.homeActionDesc}>Procente publice pentru pariuri și bani</Text></View><Text style={styles.homeActionArrow}>›</Text></Pressable>
-  <Pressable style={styles.homeAction} onPress={()=>setTab('istoric')}><View style={styles.homeActionIcon}><Text style={styles.homeActionGlyph}>◷</Text></View><View style={styles.homeActionCopy}><Text style={styles.homeActionTitle}>Performanță și jurnal</Text><Text style={styles.homeActionDesc}>Urmărește biletele și istoricul</Text></View><Text style={styles.homeActionArrow}>›</Text></Pressable>
-  <Pressable style={styles.homeSettings} onPress={()=>setTab('setari')}><Text style={styles.homeSettingsText}>⚙  Setări și conectarea surselor API</Text><Text style={styles.homeActionArrow}>›</Text></Pressable>
-  <Text style={styles.homeFootnote}>Date reale. Fără cote inventate. Niciun bilet nu este creat sau salvat fără acordul tău.</Text>
+  <Text style={styles.dashSection}>ACȚIUNI RAPIDE</Text>
+  <Pressable style={styles.dashPrimary} onPress={()=>setTab('setari')}><Text style={styles.dashPrimaryText}>⚙  CONFIGURARE API</Text><Text style={styles.dashChevron}>›</Text></Pressable>
+  <Pressable style={styles.dashAction} onPress={analyze} disabled={busy}><Text style={styles.dashActionText}>↻  ACTUALIZEAZĂ MECIURILE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
+  <Pressable style={styles.dashAction} onPress={refreshOdds} disabled={busy}><Text style={styles.dashActionText}>⟳  ACTUALIZEAZĂ COTELE ȘI REZULTATELE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
+  <Pressable style={styles.dashAction} onPress={()=>setTab('bilete')}><Text style={styles.dashActionText}>▣  BILETELE MELE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
+  <Pressable style={styles.dashAction} onPress={()=>setTab('istoric')}><Text style={styles.dashActionText}>◷  ISTORIC BILETE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
+  <Pressable style={styles.dashAction} onPress={verifySaved} disabled={busy}><Text style={styles.dashActionText}>✓  VERIFICĂ REZULTATELE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
+  {busy?<View style={styles.dashProgress}><ActivityIndicator color="#55ddc5"/><Text style={styles.dashProgressText}>{progress||'Se actualizează…'}</Text></View>:null}
+  <Text style={styles.dashStatus}>{status}</Text>
+  <Text style={styles.dashFoot}>Meciurile și piețele sunt memorate local pentru a evita cererile API repetate. Biletele se creează și se salvează numai manual.</Text>
  </>}{tab==='analiza'&&<><View style={styles.ticket}><Text style={styles.ticketTitle}>CONECTARE THE RUNDOWN API v2</Text><Text style={styles.note}>Introdu cheia API aici, direct pe această pagină. Cheia se salvează numai pe telefonul tău.</Text><TextInput value={key} onChangeText={setKey} placeholder="Lipește cheia TheRundown API v2" placeholderTextColor="#8491a4" secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.input}/><Pressable style={styles.primary} onPress={saveKey}><Text style={styles.primaryText}>{saved?'ACTUALIZEAZĂ CHEIA API':'SALVEAZĂ CHEIA API'}</Text></Pressable><Text style={styles.pickProb}>{saved?'Cheia este salvată pe acest telefon.':'Cheia nu este salvată. Fără ea, aplicația nu poate descărca meciuri.'}</Text></View><View style={styles.hero}><Text style={styles.heroTitle}>Selecții cu cote mici și probabilitate ridicată</Text><Text style={styles.heroText}>Meciuri și piețe reale, actualizate zilnic și păstrate local pentru a evita solicitările API repetate. Biletele se alcătuiesc numai manual.</Text></View>
  <View style={styles.metrics}><View style={styles.metric}><Text style={styles.metricNum}>{catalogCount}</Text><Text style={styles.metricLabel}>PIEȚE API</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{eligibleCount}</Text><Text style={styles.metricLabel}>ELIGIBILE</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{totalEvents}</Text><Text style={styles.metricLabel}>MECIURI</Text></View></View>
  <Text style={styles.status}>{status}</Text>{busy?<><ActivityIndicator size="large" color="#46d18a" style={{margin:20}}/><Text style={styles.status}>{progress||"Se caută…"}</Text></>:<><Pressable style={styles.primary} onPress={loadCatalog}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL API</Text></Pressable><Pressable style={styles.secondary} onPress={analyze}><Text style={styles.secondaryText}>2. SCANEAZĂ MECIURILE ȘI COTELE</Text></Pressable><Pressable style={styles.secondary} onPress={refreshOdds} disabled={busy}><Text style={styles.secondaryText}>4. ACTUALIZEAZĂ COTELE ȘI REZULTATELE ONLINE</Text></Pressable><Pressable style={styles.secondary} onPress={openPopularMatches}><Text style={styles.secondaryText}>5. CELE MAI PARIATE EVENIMENTE</Text></Pressable></>}
@@ -865,6 +870,25 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
  </ScrollView>{tab!=='hub'&&<View style={styles.bottomBackBar}><Pressable onPress={goBack} style={styles.bottomBackButton}><Text style={styles.bottomBackText}>‹ ÎNAPOI</Text></Pressable><Text style={styles.bottomBackHint}>PAGINA ANTERIOARĂ</Text></View>}<View style={styles.bottomNav}>{[{id:'hub',icon:'⌂',label:'ACASĂ'},{id:'meciuri',icon:'⚽',label:'MECIURI'},{id:'analiza',icon:'▤',label:'ANALIZĂ'},{id:'bilete',icon:'▣',label:'BILETE'},{id:'istoric',icon:'◷',label:'JURNAL'}].map(item=><Pressable key={item.id} style={styles.bottomNavItem} onPress={()=>{setTab(item.id);if(item.id==='populare')loadActionNetworkPopular();}}><Text style={[styles.bottomNavIcon,tab===item.id&&styles.bottomNavActive]}>{item.icon}</Text><Text style={[styles.bottomNavLabel,tab===item.id&&styles.bottomNavActive]}>{item.label}</Text></Pressable>)}</View></SafeAreaView>;
 }
 const styles=StyleSheet.create({
+ dashHeader:{backgroundColor:'#14243d',borderRadius:18,padding:17,marginBottom:15,borderWidth:1,borderColor:'#294664'},
+ dashBrand:{color:'#f4f8ff',fontSize:24,fontWeight:'900',letterSpacing:1},
+ dashSub:{color:'#71dfcf',fontSize:9,fontWeight:'900',letterSpacing:1,marginTop:5},
+ dashUpdated:{color:'#9bacc4',fontSize:10,fontWeight:'700',marginTop:11},
+ dashSection:{color:'#8ce8d9',fontSize:12,fontWeight:'900',letterSpacing:1,marginTop:5,marginBottom:9},
+ dashMetrics:{flexDirection:'row',flexWrap:'wrap',gap:8,marginBottom:17},
+ dashMetric:{width:'31%',minHeight:76,flexGrow:1,backgroundColor:'#17263f',borderRadius:14,borderWidth:1,borderColor:'#2b405e',alignItems:'center',justifyContent:'center',paddingVertical:10},
+ dashNumber:{color:'#7ce8d5',fontSize:23,fontWeight:'900'},
+ dashLabel:{color:'#c0cce0',fontSize:9,fontWeight:'900',marginTop:4,textAlign:'center'},
+ dashPrimary:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:'#1b5b61',borderRadius:13,paddingHorizontal:15,minHeight:50,marginBottom:8},
+ dashPrimaryText:{color:'#f4fffd',fontSize:12,fontWeight:'900'},
+ dashAction:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:'#17243b',borderWidth:1,borderColor:'#30435e',borderRadius:13,paddingHorizontal:15,minHeight:49,marginBottom:8},
+ dashActionText:{color:'#e6edf9',fontSize:11,fontWeight:'800',flex:1},
+ dashChevron:{color:'#76e6d4',fontSize:23,fontWeight:'500',marginLeft:8},
+ dashProgress:{flexDirection:'row',alignItems:'center',gap:10,padding:12,backgroundColor:'#1b3148',borderRadius:12,marginTop:5},
+ dashProgressText:{color:'#d6e4f5',fontSize:11,flex:1},
+ dashStatus:{color:'#a9bbd5',fontSize:10,lineHeight:15,marginTop:8},
+ dashFoot:{color:'#8498b5',fontSize:9,lineHeight:14,textAlign:'center',marginTop:13,marginBottom:8},
+
  homeTop:{backgroundColor:'#172541',borderRadius:22,padding:21,marginBottom:15,borderWidth:1,borderColor:'#344d78'},
  homeEyebrow:{color:'#78e8d4',fontSize:10,fontWeight:'900',letterSpacing:1.6},
  homeTitle:{color:'#f5f7ff',fontSize:29,fontWeight:'900',letterSpacing:1,marginTop:5},
