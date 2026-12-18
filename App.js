@@ -266,7 +266,7 @@ function eventMarketRows(ev,options={}){
  }
  return result;
 }
-function scoreInfo(e){const s=e?.score||{};const h=Number(s.score_home??s.home_score??e.score_home),a=Number(s.score_away??s.away_score??e.score_away);const st=norm(s.event_status||s.status||e.event_status||e.status||s.event_status_detail||'');return {h,a,st,final:/(final|complete|completed|ended|finished)/.test(st),void:/cancel|postpon|void/.test(st)};}
+function scoreInfo(e){const s=e?.score||{};const rawH=s.score_home??s.home_score??e?.score_home??e?.home_score;const rawA=s.score_away??s.away_score??e?.score_away??e?.away_score;const h=rawH===null||rawH===undefined||rawH===''?NaN:Number(rawH);const a=rawA===null||rawA===undefined||rawA===''?NaN:Number(rawA);const st=norm(s.event_status||s.event_status_detail||s.status_detail||s.status||e?.event_status||e?.event_status_detail||e?.status_detail||e?.status||'');return {h,a,st,final:/(final|complete|completed|ended|finished|\bft\b|\baet\b|\bpen\b)/.test(st),void:/(cancel|postpon|void|abandon)/.test(st)};}
 function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams.*or|btts.*or|gg.*or|or.*3\+|or.*over.?2\.5/.test(m+' '+v)){const yes=(q.h>0&&q.a>0)||sum>=3;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/both teams|btts|gg/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals|range|interval/.test(m)){const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(range){const lo=Number(range[1]),hi=Number(range[2]);return sum>=lo&&sum<=hi?'won':'lost';}const x=v.match(/(over|under)\s*(\d+(?:[.,]\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
 function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.includes('lost'))return 'lost';if(s.length&&s.every(x=>x==='won'||x==='void'))return s.includes('won')?'won':'void';return 'pending';}
 
@@ -786,7 +786,7 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
     const id=ids[i];
     setProgress('Verific meciul '+(i+1)+'/'+ids.length+' · '+id);
     try{
-     const detail=await request('/events/'+encodeURIComponent(id)+'/markets?affiliate_ids='+encodeURIComponent(BOOKS)+'&main_line=false&hide_closed=false');
+     const detail=await request('/events/'+encodeURIComponent(id)+'?affiliate_ids=0');
      const found=extractEvents(detail).find(e=>String(e.event_id??e.id)===id)||detail?.event||detail?.data?.event||detail?.data;
      if(found&&typeof found==='object'){
       const old=map.get(id)||{};
