@@ -80,6 +80,30 @@ const GOOD=['moneyline','winner','1x2','double chance','total','goals','goal ran
 const norm=x=>String(x||'').toLowerCase();
 function roFootballText(value){
  let text=String(value??'');
+ // Denumirile tehnice TheRundown/API sunt convertite înaintea regulilor generale.
+ const technicalMarkets=[
+  [/gazde_and_oaspeţi_team_goal_s_in_band|home_and_away_team_goals_in_band|team_goal_s_in_band/gi,'Interval de goluri pentru gazde și oaspeți'],
+  [/totals_first_half|total_first_half|first_half_totals/gi,'Total goluri în prima repriză'],
+  [/totals_second_half|total_second_half|second_half_totals/gi,'Total goluri în a doua repriză'],
+  [/team_totals|team_total_goals/gi,'Total goluri echipă'],
+  [/alternate_totals/gi,'Totaluri alternative'],
+  [/goal_s_in_band|goals_in_band/gi,'Interval de goluri'],
+  [/both_teams_to_score|both_teams_score/gi,'Ambele echipe marchează'],
+  [/double_chance/gi,'Șansă dublă'],
+  [/correct_score/gi,'Scor exact'],
+  [/draw_no_bet/gi,'Egal fără pariu'],
+  [/match_winner|moneyline/gi,'Câștigătorul meciului'],
+  [/first_half/gi,'prima repriză'],
+  [/second_half/gi,'a doua repriză'],
+  [/home_team|home/gi,'gazde'],
+  [/away_team|away/gi,'oaspeți'],
+  [/over/gi,'Peste'],
+  [/under/gi,'Sub'],
+  [/yes/gi,'Da'],
+  [/no/gi,'Nu']
+ ];
+ for(const [pattern,replacement] of technicalMarkets)text=text.replace(pattern,replacement);
+ text=text.replace(/_/g,' ').replace(/\\s+/g,' ').trim();
  const rules=[
   [/Both Teams To Score(?: \(BTTS\))?/gi,'Ambele echipe marchează'],
   [/Both Teams Score/gi,'Ambele echipe marchează'],
@@ -176,6 +200,8 @@ function roFootballText(value){
   [/Small sample/gi,'Eșantion redus'],[/Medium sample/gi,'Eșantion mediu'],[/Large sample/gi,'Eșantion mare']
  ];
  for(const [pattern,replacement] of rules)text=text.replace(pattern,replacement);
+ // Cotele cu zecimale respectă convenția românească.
+ text=text.replace(/\\b(Sub|Peste)\\s+(\\d+)\\.(\\d+)\\b/gi,(_,side,a,b)=>side+' '+a+','+b+' goluri');
  return text;
 }
 
