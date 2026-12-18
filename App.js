@@ -837,37 +837,38 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
  const dotLabel=s=>s==='won'?'CÂȘTIGAT':s==='lost'?'PIERDUT':s==='void'?'ANULAT':'ÎN AȘTEPTARE';
  const archiveGeneratedTickets=async(added)=>{if(!arr(added).length)return;const old=JSON.parse(await AsyncStorage.getItem('history')||'[]');const known=new Set(old.flatMap(b=>arr(b.tickets).map(ticketSignature)));const fresh=added.filter(t=>!known.has(ticketSignature(t)));if(!fresh.length)return;const next=[{savedAt:new Date().toISOString(),tickets:fresh},...old].slice(0,2000);await AsyncStorage.setItem('history',JSON.stringify(next));setHistory(next);};
  const totalEvents=events.length;
- return <SafeAreaView style={styles.safe}><View style={styles.header}><Text style={styles.brand}>FOTBAL HUB</Text><Text style={styles.sub}>ANALIZĂ DATE · PROBABILITĂȚI · STATISTICĂ FOTBALISTICĂ</Text></View>
+ return <SafeAreaView style={styles.safe}><View style={styles.header}><Text style={styles.brand}>ROBOT FOTBAL EUROPA</Text><Text style={styles.sub}>ANALIZĂ DATE · PROBABILITĂȚI · STATISTICĂ FOTBALISTICĂ</Text></View>
   {tab!=='hub'&&<View style={styles.pageNav}><Pressable onPress={goBack} style={styles.homeButton}><Text style={styles.homeButtonText}>‹ ÎNAPOI</Text></Pressable><Text style={styles.pageName}>{({analiza:'ANALIZĂ STATISTICĂ',populare:'MECIURI POPULARE',meciuri:'MECIURI ȘI PIEȚE',bilete:'BILETELE MELE',bilete_robot:'BILETE ROBOT',istoric:'ISTORIC BILETE',setari:'CONFIGURARE'})[tab]||'FOTBAL HUB'}</Text></View>}
   <ScrollView contentContainerStyle={styles.content}>
   {tab==='hub'&&<>
-  <View style={styles.dashHeader}>
-   <Text style={styles.dashBrand}>FOTBAL HUB</Text>
-   <Text style={styles.dashSub}>EUROPA  ·  THERUNDOWN API v2  ·  COTE REALE</Text>
-   <Text style={styles.dashUpdated}>ACTUALIZAT {lastUpdate||'ÎNCĂ NEACTUALIZAT'}</Text>
+  <View style={{backgroundColor:'#101d31',borderRadius:10,padding:14,borderWidth:1,borderColor:'#34445d'}}>
+   <Text style={{color:'#ffffff',fontSize:21,fontWeight:'900',textAlign:'center'}}>ROBOT FOTBAL EUROPA</Text>
+   <Text style={{color:'#a9c5e8',fontSize:10,fontWeight:'700',textAlign:'center',marginTop:4}}>API-FOOTBALL V3 + THERUNDOWN V2 · COTE REALE</Text>
+   <Text style={{color:'#9fb2ca',fontSize:10,textAlign:'center',marginTop:8}}>ACTUALIZAT: {lastUpdate||'ÎNCĂ NEACTUALIZAT'}</Text>
   </View>
-  <Text style={styles.dashSection}>TABLOU GENERAL</Text>
-  <View style={styles.dashMetrics}>
-   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{events.length}</Text><Text style={styles.dashLabel}>MECIURI</Text></View>
-   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{sports.length}</Text><Text style={styles.dashLabel}>COMPETIȚII EU</Text></View>
-   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{events.reduce((n,e)=>n+eventMarketRows(e).length,0)}</Text><Text style={styles.dashLabel}>COTE</Text></View>
-   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{new Set(events.flatMap(e=>eventMarketRows(e).map(r=>String(r.book)))).size}</Text><Text style={styles.dashLabel}>CASE</Text></View>
-   <View style={styles.dashMetric}><Text style={styles.dashNumber}>{savedTickets.length+manualTickets.filter(x=>arr(x).length>0).length}</Text><Text style={styles.dashLabel}>BILETE</Text></View>
+  <View style={{flexDirection:'row',justifyContent:'space-between',marginVertical:12,backgroundColor:'#192940',padding:12,borderRadius:8}}>
+   <View style={{alignItems:'center',flex:1}}><Text style={{color:'#ffffff',fontSize:22,fontWeight:'900'}}>{events.length}</Text><Text style={{color:'#a9c5e8',fontSize:10,fontWeight:'800'}}>MECIURI</Text></View>
+   <View style={{alignItems:'center',flex:1}}><Text style={{color:'#ffffff',fontSize:22,fontWeight:'900'}}>{events.reduce((n,e)=>n+eventMarketRows(e).length,0)}</Text><Text style={{color:'#a9c5e8',fontSize:10,fontWeight:'800'}}>COTE</Text></View>
+   <View style={{alignItems:'center',flex:1}}><Text style={{color:'#ffffff',fontSize:22,fontWeight:'900'}}>{savedTickets.length}</Text><Text style={{color:'#a9c5e8',fontSize:10,fontWeight:'800'}}>BILETE ROBOT</Text></View>
   </View>
-  <Text style={styles.dashSection}>ACȚIUNI RAPIDE</Text>
-  <Pressable style={styles.dashPrimary} onPress={()=>setTab('setari')}><Text style={styles.dashPrimaryText}>⚙  CONFIGURARE API</Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={analyze} disabled={busy}><Text style={styles.dashActionText}>↻  ACTUALIZEAZĂ MECIURILE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={refreshOdds} disabled={busy}><Text style={styles.dashActionText}>⟳  ACTUALIZEAZĂ COTELE ȘI REZULTATELE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={loadCatalog} disabled={busy}><Text style={styles.dashActionText}>▤  ÎNCARCĂ / ACTUALIZEAZĂ CATALOGUL PIEȚELOR</Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={()=>setTab('bilete')}><Text style={styles.dashActionText}>▣  BILETELE MELE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={()=>setTab('bilete_robot')}><Text style={styles.dashActionText}>▣  BILETE CREATE DE ROBOT ·  '+savedTickets.length+' </Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={generateManual} disabled={busy}><Text style={styles.dashActionText}>⚙  GENEREAZĂ BILETE ROBOT DIN DATELE SALVATE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={()=>setTab('istoric')}><Text style={styles.dashActionText}>◷  ISTORIC BILETE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
-  <Pressable style={styles.dashAction} onPress={verifySaved} disabled={busy}><Text style={styles.dashActionText}>✓  VERIFICĂ REZULTATELE</Text><Text style={styles.dashChevron}>›</Text></Pressable>
+  <Text style={styles.section}>COMENZI RAPIDE</Text>
+  <Pressable style={styles.primary} onPress={()=>setTab('setari')}><Text style={styles.primaryText}>CONFIGURARE CHEI API {saved?'· THE RUNDOWN SALVAT':'· NECONFIGURAT'}</Text></Pressable>
+  <Pressable style={styles.primary} onPress={loadCatalog} disabled={busy}><Text style={styles.primaryText}>1. ÎNCARCĂ CATALOGUL PIEȚELOR</Text></Pressable>
+  <Pressable style={styles.primary} onPress={analyze} disabled={busy}><Text style={styles.primaryText}>2. ACTUALIZEAZĂ MECIURILE</Text></Pressable>
+  <Pressable style={styles.primary} onPress={refreshOdds} disabled={busy}><Text style={styles.primaryText}>3. ACTUALIZEAZĂ COTELE ȘI REZULTATELE</Text></Pressable>
+  <Pressable style={styles.primary} onPress={generateManual} disabled={busy}><Text style={styles.primaryText}>GENEREAZĂ BILETE ROBOT DIN DATELE SALVATE</Text></Pressable>
+  <View style={{flexDirection:'row',gap:8,marginTop:4}}>
+   <Pressable style={[styles.secondary,{flex:1}]} onPress={()=>setTab('bilete')}><Text style={styles.secondaryText}>BILETELE MELE</Text></Pressable>
+   <Pressable style={[styles.secondary,{flex:1}]} onPress={()=>setTab('bilete_robot')}><Text style={styles.secondaryText}>BILETE ROBOT ({savedTickets.length})</Text></Pressable>
+  </View>
+  <View style={{flexDirection:'row',gap:8}}>
+   <Pressable style={[styles.secondary,{flex:1}]} onPress={()=>setTab('istoric')}><Text style={styles.secondaryText}>ISTORIC BILETE</Text></Pressable>
+   <Pressable style={[styles.secondary,{flex:1}]} onPress={verifySaved} disabled={busy}><Text style={styles.secondaryText}>VERIFICĂ BILETE</Text></Pressable>
+  </View>
   {busy?<View style={styles.dashProgress}><ActivityIndicator color="#55ddc5"/><Text style={styles.dashProgressText}>{progress||'Se actualizează…'}</Text></View>:null}
   <Text style={styles.dashStatus}>{status}</Text>
-  <Text style={styles.dashFoot}>Meciurile și piețele sunt memorate local pentru a evita cererile API repetate. Biletele se creează și se salvează numai manual.</Text>
- </>}{tab==='analiza'&&<><View style={styles.ticket}><Text style={styles.ticketTitle}>CONECTARE THE RUNDOWN API v2</Text><Text style={styles.note}>Introdu cheia API aici, direct pe această pagină. Cheia se salvează numai pe telefonul tău.</Text><TextInput value={key} onChangeText={setKey} placeholder="Lipește cheia TheRundown API v2" placeholderTextColor="#8491a4" secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.input}/><Pressable style={styles.primary} onPress={saveKey}><Text style={styles.primaryText}>{saved?'ACTUALIZEAZĂ CHEIA API':'SALVEAZĂ CHEIA API'}</Text></Pressable><Text style={styles.pickProb}>{saved?'Cheia este salvată pe acest telefon.':'Cheia nu este salvată. Fără ea, aplicația nu poate descărca meciuri.'}</Text></View><View style={styles.hero}><Text style={styles.heroTitle}>Selecții cu cote mici și probabilitate ridicată</Text><Text style={styles.heroText}>Meciuri și piețe reale, actualizate zilnic și păstrate local pentru a evita solicitările API repetate. Biletele se alcătuiesc numai manual.</Text></View>
+  <Text style={styles.note}>Datele sunt reale și nu se inventează cote. Biletele robot se creează numai când apeși butonul de generare. Biletele manuale și cele robot sunt păstrate separat.</Text>
+ </>}}{tab==='analiza'&&<><View style={styles.ticket}><Text style={styles.ticketTitle}>CONECTARE THE RUNDOWN API v2</Text><Text style={styles.note}>Introdu cheia API aici, direct pe această pagină. Cheia se salvează numai pe telefonul tău.</Text><TextInput value={key} onChangeText={setKey} placeholder="Lipește cheia TheRundown API v2" placeholderTextColor="#8491a4" secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.input}/><Pressable style={styles.primary} onPress={saveKey}><Text style={styles.primaryText}>{saved?'ACTUALIZEAZĂ CHEIA API':'SALVEAZĂ CHEIA API'}</Text></Pressable><Text style={styles.pickProb}>{saved?'Cheia este salvată pe acest telefon.':'Cheia nu este salvată. Fără ea, aplicația nu poate descărca meciuri.'}</Text></View><View style={styles.hero}><Text style={styles.heroTitle}>Selecții cu cote mici și probabilitate ridicată</Text><Text style={styles.heroText}>Meciuri și piețe reale, actualizate zilnic și păstrate local pentru a evita solicitările API repetate. Biletele se alcătuiesc numai manual.</Text></View>
  <View style={styles.metrics}><View style={styles.metric}><Text style={styles.metricNum}>{catalogCount}</Text><Text style={styles.metricLabel}>PIEȚE API</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{eligibleCount}</Text><Text style={styles.metricLabel}>ELIGIBILE</Text></View><View style={styles.metric}><Text style={styles.metricNum}>{totalEvents}</Text><Text style={styles.metricLabel}>MECIURI</Text></View></View>
  <View style={styles.analysisBoard}>
   <View style={styles.analysisBoardHead}><View><Text style={styles.analysisEyebrow}>CENTRU DE ANALIZĂ</Text><Text style={styles.analysisBoardTitle}>Meciuri și probabilități</Text></View><Text style={styles.analysisCount}>{events.length} meciuri</Text></View>
