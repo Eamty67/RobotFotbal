@@ -6,9 +6,14 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "icon": "./assets/icon.svg",
     "android": {
       "package": "ro.eamty67.robotfotbal",
-      "versionCode": 261
+      "versionCode": 261,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.svg",
+        "backgroundColor": "#061b35"
+      }
     },
     "plugins": [
       "expo-secure-store"
