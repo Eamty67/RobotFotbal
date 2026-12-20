@@ -361,7 +361,7 @@ function eventMarketRows(ev,options={}){
  }
  return result;
 }
-function scoreInfo(e){const s=e?.score||{};const rawH=s.score_home??s.home_score??e?.score_home??e?.home_score;const rawA=s.score_away??s.away_score??e?.score_away??e?.away_score;const h=rawH===null||rawH===undefined||rawH===''?NaN:Number(rawH);const a=rawA===null||rawA===undefined||rawA===''?NaN:Number(rawA);const st=norm(s.event_status||s.event_status_detail||s.status_detail||s.status||e?.event_status||e?.event_status_detail||e?.status_detail||e?.status||'');return {h,a,st,final:/(final|complete|completed|ended|finished|\bft\b|\baet\b|\bpen\b)/.test(st),void:/(cancel|postpon|void|abandon)/.test(st)};}
+function scoreInfo(e){const s=e?.score||e?.scores||{};const rawH=s.score_home??s.home_score??s.home??e?.score_home??e?.home_score??e?.home_score_current;const rawA=s.score_away??s.away_score??s.away??e?.score_away??e?.away_score??e?.away_score_current;const h=rawH===null||rawH===undefined||rawH===''?NaN:Number(rawH);const a=rawA===null||rawA===undefined||rawA===''?NaN:Number(rawA);const st=norm(s.event_status||s.event_status_detail||s.status_detail||s.status||e?.event_status||e?.event_status_detail||e?.status_detail||e?.status||e?.event_status_name||'');return {h,a,st,final:/(final|complete|completed|ended|finished|full time|\\bft\\b|\\baet\\b|\\bpen\\b)/.test(st),void:/(cancel|postpon|void|abandon)/.test(st)};}
 function settlePick(p,e){const q=scoreInfo(e);if(q.void)return 'void';if(!q.final||!Number.isFinite(q.h)||!Number.isFinite(q.a))return 'pending';const m=norm(p.market),v=norm(p.selection),sum=q.h+q.a;if(/both teams.*or|btts.*or|gg.*or|or.*3\+|or.*over.?2\.5/.test(m+' '+v)){const yes=(q.h>0&&q.a>0)||sum>=3;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/both teams|btts|gg/.test(m)){const yes=q.h>0&&q.a>0;return ((/no/.test(v)?!yes:yes)?'won':'lost');}if(/double chance/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';const s=v.replace(/[^1x2]/g,'');return (s.includes(r)||(/1x/.test(s)&&r==='x')||(/x2/.test(s)&&r==='x'))?'won':'lost';}if(/total|goals|range|interval/.test(m)){const range=v.match(/(?:^|\s)(\d+)\s*[-–]\s*(\d+)(?:\s|$)/);if(range){const lo=Number(range[1]),hi=Number(range[2]);return sum>=lo&&sum<=hi?'won':'lost';}const x=v.match(/(over|under)\s*(\d+(?:[.,]\d+)?)/);if(x){const line=Number(x[2].replace(',','.'));return (/over/.test(x[1])?sum>line:sum<line)?'won':'lost';}}if(/moneyline|winner|1x2|match result/.test(m)){const r=q.h>q.a?'1':q.h<q.a?'2':'x';if(/draw|tie/.test(v))return r==='x'?'won':'lost';if(/home/.test(v))return r==='1'?'won':'lost';if(/away/.test(v))return r==='2'?'won':'lost';const home=norm(e.teams?.find?.(t=>t.is_home)?.name||e.home_team||''),away=norm(e.teams?.find?.(t=>t.is_away)?.name||e.away_team||'');if(home&&v.includes(home))return r==='1'?'won':'lost';if(away&&v.includes(away))return r==='2'?'won':'lost';}return 'pending';}
 function ticketState(t){const s=arr(t.legs).map(p=>p.state||'pending');if(s.includes('lost'))return 'lost';if(s.length&&s.every(x=>x==='won'||x==='void'))return s.includes('won')?'won':'void';return 'pending';}
 
@@ -876,7 +876,7 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
   setBusy(true);setProgress(ticketToVerify?'Verific biletul robotului '+ticketToVerify.id+'…':'Verific online rezultatele tuturor biletelor…');  let checked=0,updatedCount=0,failed=0;
   try{
    const map=new Map(arr(savedMatches).map(e=>[String(e.event_id??e.id),e]));
-   const selectedLegs=ticketToVerify?arr(ticketToVerify.legs):[...savedTickets.flatMap(t=>arr(t.legs)),...manualLegs,...archivedTickets.flatMap(t=>arr(t.legs))]; const ids=[...new Set(selectedLegs.map(p=>String(p.eventId)).filter(x=>x&&x!=='undefined'&&x!=='null'))];
+   const selectedLegs=ticketToVerify?arr(ticketToVerify.legs):[...savedTickets.flatMap(t=>arr(t.legs)),...manualLegs,...archivedTickets.flatMap(t=>arr(t.legs))]; const legEventId=p=>p?.eventId??p?.event_id??p?.fixtureId??p?.fixture_id??p?.id; const ids=[...new Set(selectedLegs.map(p=>String(legEventId(p)??'')).filter(x=>x&&x!=='undefined'&&x!=='null'))];
    for(let i=0;i<ids.length;i++){
     const id=ids[i];
     setProgress('Verific meciul '+(i+1)+'/'+ids.length+' · '+id);
@@ -892,18 +892,18 @@ const openPopularMatches=()=>{setTab('populare');if(!popularEvents.length)loadAc
     }catch(e){failed++;if(/429/.test(String(e.message)))throw e;}
    }
    const allMatches=[...map.values()];
-   const next=savedTickets.map(t=>{const selected=!ticketToVerify||(String(t.id)===String(ticketToVerify.id)&&String(t.createdAt||'')===String(ticketToVerify.createdAt||''));return selected?({...t,legs:arr(t.legs).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}):t;});
-   const nextManual=[0,1].map(i=>arr(manualTickets[i]).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:{...p,state:p.state||'pending'};}));
+   const next=savedTickets.map(t=>{const selected=!ticketToVerify||(String(t.id)===String(ticketToVerify.id)&&String(t.createdAt||'')===String(ticketToVerify.createdAt||''));return selected?({...t,legs:arr(t.legs).map(p=>{const e=map.get(String(legEventId(p)));return e?{...p,state:settlePick(p,e)}:p;})}):t;});
+   const nextManual=[0,1].map(i=>arr(manualTickets[i]).map(p=>{const e=map.get(String(legEventId(p)));return e?{...p,state:settlePick(p,e)}:{...p,state:p.state||'pending'};}));
    const kept=cleanExpiredTickets(next),matches=pruneMatches(allMatches,[...kept,{legs:nextManual.flat()}]);
    const archived=JSON.parse(await AsyncStorage.getItem('history')||'[]');
-   const refreshedArchive=archived.map(batch=>({...batch,tickets:arr(batch.tickets).map(t=>({...t,legs:arr(t.legs).map(p=>{const e=map.get(String(p.eventId));return e?{...p,state:settlePick(p,e)}:p;})}))}));
+   const refreshedArchive=archived.map(batch=>({...batch,tickets:arr(batch.tickets).map(t=>({...t,legs:arr(t.legs).map(p=>{const e=map.get(String(legEventId(p)));return e?{...p,state:settlePick(p,e)}:p;})}))}));
    await AsyncStorage.multiSet([[STORE_TICKETS,JSON.stringify(kept)],[STORE_MATCHES,JSON.stringify(matches)],[STORE_MATCHES_BACKUP,JSON.stringify(matches)],[STORE_MANUAL_TICKETS,JSON.stringify(nextManual)],['history',JSON.stringify(refreshedArchive)]]);
    setSavedTickets(kept);setSavedMatches(matches);setManualTickets(nextManual);setHistory(refreshedArchive);
    const won=next.filter(t=>ticketState(t)==='won').length+nextManual.filter(x=>x.length&&ticketState({legs:x})==='won').length;
    const lost=next.filter(t=>ticketState(t)==='lost').length+nextManual.filter(x=>x.length&&ticketState({legs:x})==='lost').length;
    const pending=next.filter(t=>ticketState(t)==='pending').length+nextManual.filter(x=>x.length&&ticketState({legs:x})==='pending').length;
    setProgress('');
-   setStatus((ticketToVerify?'Biletul robotului '+ticketToVerify.id+' verificat: ':'Verificare terminată: ')+ids.length+' meciuri · '+checked+' cu date de scor/status · '+failed+' fără rezultat disponibil. '+(failed?'Unele rezultate nu sunt încă disponibile; statutul rămâne în așteptare.':'Verificarea s-a încheiat.'));
+   const archivedNow=refreshedArchive.flatMap(batch=>arr(batch.tickets));const allTickets=[...kept,...archivedNow,...nextManual.filter(x=>x.length).map((legs,i)=>({id:'M'+(i+1),legs}))];const wonCount=allTickets.filter(t=>ticketState(t)==='won').length;const lostCount=allTickets.filter(t=>ticketState(t)==='lost').length;const pendingCount=allTickets.filter(t=>ticketState(t)==='pending').length;setStatus((ticketToVerify?'Biletul robotului '+ticketToVerify.id+' verificat. ':'Verificare terminată. ')+ids.length+' meciuri verificate · '+checked+' cu scor/status disponibil · '+failed+' fără rezultat disponibil. Bilete: '+wonCount+' câștigate, '+lostCount+' pierdute, '+pendingCount+' în așteptare. '+(failed?'Rezultatele lipsă rămân în așteptare și pot fi reverificate.':'Statuturile au fost salvate.'));
   }catch(e){setProgress('');setStatus('Verificare întreruptă: '+e.message+'. Rezultatele deja primite au fost păstrate la următoarea verificare.');}
   finally{setBusy(false);}
  };
